@@ -28,8 +28,21 @@ namespace Duo1JFramework
                 {
                     if (instance == null)
                     {
+                        if (Game.IsQuit || SingletonManager.Disposing)
+                        {
+                            return null;
+                        }
+
                         Instance = new T();
-                        instance.OnInit();
+                        try
+                        {
+                            instance.OnInit();
+                        }
+                        catch
+                        {
+                            Instance = null;
+                            throw;
+                        }
                     }
                 }
 
@@ -94,10 +107,15 @@ namespace Duo1JFramework
 
             dispose = true;
 
-            OnDispose();
-            DisposeAssetCollection();
-
-            Instance = null;
+            try
+            {
+                OnDispose();
+            }
+            finally
+            {
+                Instance = null;
+                DisposeAssetCollection();
+            }
         }
     }
 }

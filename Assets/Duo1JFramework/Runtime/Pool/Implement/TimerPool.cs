@@ -7,7 +7,7 @@ namespace Duo1JFramework.ObjectPool
     /// </summary>
     public class TimerPool : BaseObjectPool<Timer>
     {
-        public override void OnPopObject(Timer o)
+        public override void OnPushObject(Timer o)
         {
             o.Dispose();
         }

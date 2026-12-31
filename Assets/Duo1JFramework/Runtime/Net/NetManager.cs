@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Duo1JFramework.Net
 {
@@ -12,8 +14,14 @@ namespace Duo1JFramework.Net
         private readonly Dictionary<string, ENetMessageFormat> channelFormats = new Dictionary<string, ENetMessageFormat>();
         private readonly Dictionary<ENetMessageFormat, INetMessageCodec> codecs = new Dictionary<ENetMessageFormat, INetMessageCodec>();
 
-        private readonly Queue<NetMessage> receiveMessages = new Queue<NetMessage>();
-        private readonly Queue<Exception> errors = new Queue<Exception>();
+        private const int MAX_QUEUE_COUNT = 1024;
+        private const int MAX_QUEUE_BYTES = 16 * 1024 * 1024;
+        private const int MAX_DISPATCH_PER_FRAME = 64;
+
+        private readonly Queue<(INetChannel channel, byte[] body)> receiveMessages = new Queue<(INetChannel, byte[])>();
+        private readonly Queue<(INetChannel channel, Exception error)> errors = new Queue<(INetChannel, Exception)>();
+        private int queuedBytes;
+        private int droppedCount;
 
         private readonly object receiveLock = new object();
         private readonly object errorLock = new object();
@@ -25,7 +33,6 @@ namespace Duo1JFramework.Net
         protected override void OnInit()
         {
             RegisterCodec(new JsonNetMessageCodec());
-            RegisterCodec(new ProtobufNetMessageCodec());
 
             Reg.RegisterUpdate(OnNetUpdate);
         }
@@ -58,11 +65,43 @@ namespace Duo1JFramework.Net
         }
 
         /// <summary>
-        /// 创建并连接TCP通道
+        /// 发起TCP连接，连接完成后IsConnected为true
         /// </summary>
         public INetChannel ConnectTcp(string channelId, string host, int port, ENetMessageFormat format = ENetMessageFormat.Json)
         {
             return Connect(channelId, ENetProtocol.TCP, host, port, format);
+        }
+
+        /// <summary>
+        /// 等待TCP连接完成
+        /// </summary>
+        public async Task<INetChannel> ConnectTcpAsync(string channelId, string host, int port, ENetMessageFormat format = ENetMessageFormat.Json,
+            int timeout = TcpNetChannel.CONNECT_TIMEOUT, CancellationToken token = default)
+        {
+            if (token.IsCancellationRequested)
+            {
+                return null;
+            }
+
+            TcpNetChannel channel = RegisterChannel(channelId, ENetProtocol.TCP, format) as TcpNetChannel;
+            if (channel == null)
+            {
+                return null;
+            }
+
+            bool connected = await channel.ConnectAsync(host, port, timeout, token);
+            if (!IsCurrent(channel))
+            {
+                return null;
+            }
+
+            if (token.IsCancellationRequested)
+            {
+                Close(channelId);
+                return null;
+            }
+
+            return connected ? channel : null;
         }
 
         /// <summary>
@@ -78,9 +117,36 @@ namespace Duo1JFramework.Net
         /// </summary>
         public INetChannel Connect(string channelId, ENetProtocol protocol, string host, int port, ENetMessageFormat format = ENetMessageFormat.Json)
         {
+            INetChannel channel = RegisterChannel(channelId, protocol, format);
+            if (channel == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                channel.Connect(host, port);
+                return channel;
+            }
+            catch (Exception e)
+            {
+                Close(channelId);
+                OnNetError?.InvokeSafe(e);
+                return null;
+            }
+        }
+
+        private INetChannel RegisterChannel(string channelId, ENetProtocol protocol, ENetMessageFormat format)
+        {
             if (string.IsNullOrEmpty(channelId))
             {
                 Log.Error("网络通道Id不能为空");
+                return null;
+            }
+
+            if (!codecs.ContainsKey(format))
+            {
+                Log.Error($"未注册网络消息编解码器：{format}");
                 return null;
             }
 
@@ -89,8 +155,6 @@ namespace Duo1JFramework.Net
             INetChannel channel = CreateChannel(channelId, protocol);
             channel.OnReceive += HandleChannelReceive;
             channel.OnError += HandleChannelError;
-            channel.Connect(host, port);
-
             channels[channelId] = channel;
             channelFormats[channelId] = format;
 
@@ -144,8 +208,22 @@ namespace Duo1JFramework.Net
                 return;
             }
 
-            channel.Send(bytes);
-            OnMessageSent?.Invoke(new NetMessage(channelId, channel.Protocol, format, bytes));
+            if (!channel.IsConnected || bytes == null || bytes.Length == 0)
+            {
+                Log.Error($"通道未连接或消息为空：{channelId}");
+                return;
+            }
+
+            try
+            {
+                channel.Send(bytes);
+            }
+            catch (Exception e)
+            {
+                HandleChannelError(channel, e);
+                return;
+            }
+            OnMessageSent?.InvokeSafe(new NetMessage(channelId, channel.Protocol, format, bytes));
         }
 
         /// <summary>
@@ -187,10 +265,9 @@ namespace Duo1JFramework.Net
 
             channel.OnReceive -= HandleChannelReceive;
             channel.OnError -= HandleChannelError;
-            channel.Close();
-            channel.Dispose();
             channels.Remove(channelId);
             channelFormats.Remove(channelId);
+            channel.Dispose();
         }
 
         /// <summary>
@@ -220,10 +297,21 @@ namespace Duo1JFramework.Net
 
         private void HandleChannelReceive(INetChannel channel, byte[] bytes)
         {
-            ENetMessageFormat format = channelFormats.TryGetValue(channel.ChannelId, out ENetMessageFormat value) ? value : ENetMessageFormat.Json;
             lock (receiveLock)
             {
-                receiveMessages.Enqueue(new NetMessage(channel.ChannelId, channel.Protocol, format, bytes));
+                if (IsDisposed)
+                {
+                    return;
+                }
+
+                if (receiveMessages.Count >= MAX_QUEUE_COUNT || queuedBytes + bytes.Length > MAX_QUEUE_BYTES)
+                {
+                    Interlocked.Increment(ref droppedCount);
+                    return;
+                }
+
+                queuedBytes += bytes.Length;
+                receiveMessages.Enqueue((channel, bytes));
             }
         }
 
@@ -231,45 +319,68 @@ namespace Duo1JFramework.Net
         {
             lock (errorLock)
             {
-                errors.Enqueue(exception);
+                if (!IsDisposed && errors.Count < MAX_QUEUE_COUNT)
+                {
+                    errors.Enqueue((channel, exception));
+                }
             }
+        }
+
+        private bool IsCurrent(INetChannel channel)
+        {
+            return channels.TryGetValue(channel.ChannelId, out INetChannel current) && current == channel;
         }
 
         private void DispatchMessages()
         {
-            while (true)
+            int dropped = Interlocked.Exchange(ref droppedCount, 0);
+            if (dropped > 0)
             {
-                NetMessage message;
+                OnNetError?.InvokeSafe(new InvalidOperationException($"网络接收队列已满，丢弃消息数: {dropped}"));
+            }
+
+            for (int i = 0; i < MAX_DISPATCH_PER_FRAME; i++)
+            {
+                (INetChannel channel, byte[] body) item;
                 lock (receiveLock)
                 {
-                    if (receiveMessages.Count <= 0)
+                    if (receiveMessages.Count == 0)
                     {
                         break;
                     }
 
-                    message = receiveMessages.Dequeue();
+                    item = receiveMessages.Dequeue();
+                    queuedBytes -= item.body.Length;
                 }
 
-                OnMessageReceived?.Invoke(message);
+                INetChannel channel = item.channel;
+                if (IsCurrent(channel))
+                {
+                    NetMessage message = new NetMessage(channel.ChannelId, channel.Protocol, channelFormats[channel.ChannelId], item.body);
+                    OnMessageReceived?.InvokeSafe(message);
+                }
             }
         }
 
         private void DispatchErrors()
         {
-            while (true)
+            for (int i = 0; i < MAX_DISPATCH_PER_FRAME; i++)
             {
-                Exception exception;
+                (INetChannel channel, Exception error) item;
                 lock (errorLock)
                 {
-                    if (errors.Count <= 0)
+                    if (errors.Count == 0)
                     {
                         break;
                     }
 
-                    exception = errors.Dequeue();
+                    item = errors.Dequeue();
                 }
 
-                OnNetError?.Invoke(exception);
+                if (IsCurrent(item.channel))
+                {
+                    OnNetError?.InvokeSafe(item.error);
+                }
             }
         }
 
@@ -278,6 +389,8 @@ namespace Duo1JFramework.Net
             lock (receiveLock)
             {
                 receiveMessages.Clear();
+                queuedBytes = 0;
+                droppedCount = 0;
             }
 
             lock (errorLock)

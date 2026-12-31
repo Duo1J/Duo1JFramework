@@ -1,4 +1,3 @@
-using Duo1JFramework.Config;
 using System;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
@@ -16,14 +15,6 @@ namespace Duo1JFramework.Asset
         /// </summary>
         public override void Load<T>(string assetPath, Action<IAssetHandle<T>> callback)
         {
-#if UNITY_EDITOR
-            if (!CheckEditorAssetLoaderType())
-            {
-                callback(null);
-                return;
-            }
-#endif
-
             Assert.NotNullOrEmpty(assetPath, "资源路径不可为空");
             Assert.NotNullArg(callback, "callback");
 
@@ -51,13 +42,6 @@ namespace Duo1JFramework.Asset
         /// </summary>
         public override IAssetHandle<T> LoadSync<T>(string assetPath)
         {
-#if UNITY_EDITOR
-            if (!CheckEditorAssetLoaderType())
-            {
-                return null;
-            }
-#endif
-
             Assert.NotNullOrEmpty(assetPath, "资源路径不可为空");
 
             AsyncOperationHandle<T> handle = Addressables.LoadAssetAsync<T>(assetPath);
@@ -74,24 +58,6 @@ namespace Duo1JFramework.Asset
             }
 
             return ADAssetHandle<T>.Create(handle);
-        }
-
-        /// <summary>
-        /// 检查编辑器下资源加载器的设置类型
-        /// </summary>
-        private bool CheckEditorAssetLoaderType()
-        {
-#if UNITY_EDITOR
-            if (GameOption.AssetLoaderType != EAssetLoaderType.Addressables)
-            {
-                Log.EditorError("编辑器下使用ADAssetLoader请设置GameOption.Editor.assetLoaderType为Addressables类型");
-                return false;
-            }
-
-            return true;
-#else
-            return true;
-#endif
         }
     }
 }

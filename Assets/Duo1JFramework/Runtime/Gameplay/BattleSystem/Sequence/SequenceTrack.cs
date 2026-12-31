@@ -57,30 +57,44 @@ namespace Duo1JFramework.Gameplay.BattleSystem
 
             for (int i = 0; i < Segments.Count; i++)
             {
-                SequenceSegment seg = Segments[i];
-                bool inRange = seg.IsInstant
-                    ? (prevTime < seg.StartTime && curTime >= seg.StartTime)
-                    : (curTime >= seg.StartTime && curTime < seg.EndTime);
-
-                bool wasIn = seg.Entered;
-                if (!wasIn && inRange)
+                if (ctx?.Ability is SkillAbility ability && ability.Sequence.Finished)
                 {
-                    seg.Entered = true;
-                    SafeInvoke(() => seg.OnEnter(ctx), $"Segment.OnEnter {seg.Name}");
-                    if (seg.IsInstant)
+                    break;
+                }
+
+                SequenceSegment seg = Segments[i];
+                if (seg.IsInstant)
+                {
+                    if (prevTime < seg.StartTime && curTime >= seg.StartTime)
                     {
-                        SafeInvoke(() => seg.OnExit(ctx), $"Segment.OnExit {seg.Name}");
-                        seg.Entered = false;
+                        Enter(seg, ctx);
+                        Exit(seg, ctx);
+                    }
+                    continue;
+                }
+
+                bool inRange = curTime >= seg.StartTime && curTime < seg.EndTime;
+                bool crossed = prevTime < seg.StartTime && curTime >= seg.EndTime;
+                if (!seg.Entered && (inRange || crossed))
+                {
+                    Enter(seg, ctx);
+                }
+
+                if (seg.Entered && curTime >= seg.StartTime && prevTime < seg.EndTime)
+                {
+                    try
+                    {
+                        seg.OnUpdate(ctx, Mathf.Min(curTime, seg.EndTime) - seg.StartTime);
+                    }
+                    catch (Exception e)
+                    {
+                        Assert.ExceptHandle(e, $"[SequenceTrack] Segment.OnUpdate {seg.Name} 异常");
                     }
                 }
-                else if (wasIn && inRange)
+
+                if (!inRange)
                 {
-                    SafeInvoke(() => seg.OnUpdate(ctx, curTime - seg.StartTime), $"Segment.OnUpdate {seg.Name}");
-                }
-                else if (wasIn && !inRange)
-                {
-                    seg.Entered = false;
-                    SafeInvoke(() => seg.OnExit(ctx), $"Segment.OnExit {seg.Name}");
+                    Exit(seg, ctx);
                 }
             }
         }
@@ -92,24 +106,38 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         {
             for (int i = 0; i < Segments.Count; i++)
             {
-                SequenceSegment seg = Segments[i];
-                if (seg.Entered)
-                {
-                    seg.Entered = false;
-                    SafeInvoke(() => seg.OnExit(ctx), $"Segment.OnExit(Force) {seg.Name}");
-                }
+                Exit(Segments[i], ctx);
             }
         }
 
-        private static void SafeInvoke(Action a, string tag)
+        private static void Enter(SequenceSegment seg, SkillContext ctx)
         {
+            seg.Entered = true;
             try
             {
-                a?.Invoke();
+                seg.OnEnter(ctx);
             }
             catch (Exception e)
             {
-                Assert.ExceptHandle(e, $"[SequenceTrack] {tag} 异常");
+                Assert.ExceptHandle(e, $"[SequenceTrack] Segment.OnEnter {seg.Name} 异常");
+            }
+        }
+
+        private static void Exit(SequenceSegment seg, SkillContext ctx)
+        {
+            if (!seg.Entered)
+            {
+                return;
+            }
+
+            seg.Entered = false;
+            try
+            {
+                seg.OnExit(ctx);
+            }
+            catch (Exception e)
+            {
+                Assert.ExceptHandle(e, $"[SequenceTrack] Segment.OnExit {seg.Name} 异常");
             }
         }
     }

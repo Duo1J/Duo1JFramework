@@ -207,14 +207,7 @@ namespace Duo1JFramework.UI
             Assert.NotNull(cfg, $"窗口 `{wnd.GetType().Name}` 配置为空");
 
             IAssetHandle<GameObject> handle = AssetManager.Instance.LoadByTypeSync<GameObject>(cfg.Path, cfg.LoadType);
-            GameObject uiGo = null;
-            if (handle != null)
-            {
-                uiGo = handle.Instantiate();
-                handle.Release();
-                handle = null;
-            }
-
+            GameObject uiGo = handle.InstantiateAndBind();
             Assert.NotNull(uiGo, $"无法加载到窗口资源 `{cfg.Path}`");
             LoadWindowAssetPostProcess(wnd, uiGo);
             callback?.Invoke();

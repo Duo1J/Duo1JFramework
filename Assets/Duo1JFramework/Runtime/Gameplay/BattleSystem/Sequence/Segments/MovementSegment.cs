@@ -28,7 +28,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         private CharacterController cc;
 
         [NonSerialized]
-        private Vector3 lastPos;
+        private float lastTime;
 
         public override void OnEnter(SkillContext ctx)
         {
@@ -38,7 +38,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
             }
 
             cc = ctx.Owner.GetComponent<CharacterController>();
-            lastPos = ctx.Owner.transform.position;
+            lastTime = 0f;
         }
 
         public override void OnUpdate(SkillContext ctx, float localTime)
@@ -50,7 +50,8 @@ namespace Duo1JFramework.Gameplay.BattleSystem
 
             Transform tf = ctx.Owner.transform;
             Vector3 worldDir = tf.TransformDirection(LocalDir.normalized);
-            float delta = Distance * (Time.deltaTime / Duration);
+            float delta = Distance * ((localTime - lastTime) / Duration);
+            lastTime = localTime;
             Vector3 offset = worldDir * delta;
 
             if (UseCharacterController && cc != null && cc.enabled)

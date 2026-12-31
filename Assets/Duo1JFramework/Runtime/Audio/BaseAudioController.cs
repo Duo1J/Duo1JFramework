@@ -180,7 +180,7 @@ namespace Duo1JFramework.AudioAPI
 
             if (audioData.Sync)
             {
-                IAssetHandle<AudioClip> handle = Asset.LoadByTypeSync<AudioClip>(audioData.AudioPath, audioData.LoadType);
+                IAssetHandle<AudioClip> handle = AssetManager.Instance.LoadByTypeSync<AudioClip>(audioData.AudioPath, audioData.LoadType);
                 if (AudioClipLoadedPostprocess(handle, currentVersion))
                 {
                     finCall?.Invoke();
@@ -203,7 +203,7 @@ namespace Duo1JFramework.AudioAPI
         /// </summary>
         protected bool AudioClipLoadedPostprocess(IAssetHandle<AudioClip> handle, int loadVersion)
         {
-            if (loadVersion != playVersion)
+            if (this == null || loadVersion != playVersion)
             {
                 handle?.Dispose();
                 return false;
@@ -528,6 +528,11 @@ namespace Duo1JFramework.AudioAPI
 
         protected void OnUpdate()
         {
+            if (!isActiveAndEnabled)
+            {
+                return;
+            }
+
             if (audioSource == null)
             {
                 return;
@@ -589,10 +594,26 @@ namespace Duo1JFramework.AudioAPI
             audioSource = this.GetOrAddComponent<AudioSource>();
             audioSource.playOnAwake = false;
 
-            Reg.RegisterUpdate(OnUpdate);
             Clear();
 
             OnAwake();
+        }
+
+        private void OnEnable()
+        {
+            Reg.RegisterUpdate(OnUpdate);
+        }
+
+        private void OnDisable()
+        {
+            Reg.UnRegisterUpdate();
+        }
+
+        protected override void OnDestroy()
+        {
+            playVersion++;
+            ReleaseAudioHandle();
+            base.OnDestroy();
         }
 
         protected virtual void OnAwake()

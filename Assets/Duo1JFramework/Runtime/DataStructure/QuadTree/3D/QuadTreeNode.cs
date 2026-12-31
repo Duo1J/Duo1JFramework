@@ -79,28 +79,13 @@ namespace Duo1JFramework.DataStructure
         /// </summary>
         public bool RemoveItem(IQuadTreeItem item)
         {
-            if (childList == null)
+            if (!Tree.itemNodeDict.TryGetValue(item, out QuadTreeNode node))
             {
-                return RemoveFromItemList(item);
+                return false;
             }
 
-            bool flag = false;
-            for (int i = 0; i < childList.Length; ++i)
-            {
-                IQuadTreeNode node = childList[i];
-                if (CheckItemInBounds(node, item))
-                {
-                    flag = node.RemoveItem(item);
-                    break;
-                }
-            }
-
-            if (!flag)
-            {
-                flag = RemoveFromItemList(item);
-            }
-
-            return flag;
+            Tree.itemNodeDict.Remove(item);
+            return node.RemoveFromItemList(item);
         }
 
         /// <summary>
@@ -253,6 +238,7 @@ namespace Duo1JFramework.DataStructure
             }
 
             itemList.Add(item);
+            Tree.itemNodeDict[item] = this;
             Tree.AdjustBoundsHeightByItem(true);
         }
 

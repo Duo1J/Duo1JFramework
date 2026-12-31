@@ -22,10 +22,9 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         {
             if (attrs.TryGetValue(type, out AttributeValue exist))
             {
-                exist.SetBaseValue(baseValue);
-                exist.SetCurrentValue(baseValue);
                 exist.MinValue = min;
                 exist.MaxValue = max;
+                exist.SetBaseValue(baseValue);
                 return exist;
             }
 
@@ -34,6 +33,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                 MinValue = min,
                 MaxValue = max
             };
+            val.SetBaseValue(baseValue);
             val.OnValueChanged += (o, n) => OnAttributeChanged?.Invoke(type, o, n);
             attrs.Add(type, val);
 

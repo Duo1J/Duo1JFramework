@@ -22,22 +22,12 @@ namespace Duo1JFramework.Bake
             }
             finally
             {
-                RestoreActiveScene(context);
                 EditorUtility.ClearProgressBar();
+                if (context.sceneChanged)
+                {
+                    EditorSceneManager.RestoreSceneManagerSetup(context.sceneSetup);
+                }
             }
-        }
-
-        /// <summary>
-        /// 恢复激活场景
-        /// </summary>
-        private static void RestoreActiveScene(BakeBuiltinPipelineContext context)
-        {
-            if (context == null || string.IsNullOrEmpty(context.activeScenePath))
-            {
-                return;
-            }
-
-            EditorSceneManager.OpenScene(context.activeScenePath, OpenSceneMode.Single);
         }
 
         /// <summary>

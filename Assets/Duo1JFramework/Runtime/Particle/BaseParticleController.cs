@@ -196,7 +196,7 @@ namespace Duo1JFramework.ParticleAPI
         /// </summary>
         protected bool ParticlePrefabLoadedPostprocess(IAssetHandle<GameObject> handle, int loadVersion)
         {
-            if (loadVersion != playVersion)
+            if (this == null || loadVersion != playVersion)
             {
                 handle?.Release();
                 return false;
@@ -210,8 +210,7 @@ namespace Duo1JFramework.ParticleAPI
                 return false;
             }
 
-            particleGo = handle.Instantiate();
-            handle.Release();
+            particleGo = handle.InstantiateAndBind();
 
             if (particleGo == null)
             {
@@ -471,6 +470,11 @@ namespace Duo1JFramework.ParticleAPI
 
         protected void OnUpdate()
         {
+            if (!isActiveAndEnabled)
+            {
+                return;
+            }
+
             if (followTarget != null && particleGo != null)
             {
                 transform.SetPositionAndRotation(followTarget.position, followTarget.rotation);
@@ -552,9 +556,24 @@ namespace Duo1JFramework.ParticleAPI
 
         private void Awake()
         {
-            Reg.RegisterUpdate(OnUpdate);
             Clear();
             OnAwake();
+        }
+
+        private void OnEnable()
+        {
+            Reg.RegisterUpdate(OnUpdate);
+        }
+
+        private void OnDisable()
+        {
+            Reg.UnRegisterUpdate();
+        }
+
+        protected override void OnDestroy()
+        {
+            playVersion++;
+            base.OnDestroy();
         }
 
         protected virtual void OnAwake()

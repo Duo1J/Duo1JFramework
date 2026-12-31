@@ -11,15 +11,12 @@ namespace Duo1JFramework.Net
     public class UdpNetChannel : INetChannel
     {
         private UdpClient client;
-        private IPEndPoint remoteEndPoint;
-        private Thread receiveThread;
-        private volatile bool running;
 
         public string ChannelId { get; private set; }
 
         public ENetProtocol Protocol => ENetProtocol.UDP;
 
-        public bool IsConnected => client != null && remoteEndPoint != null;
+        public bool IsConnected => client != null;
 
         public event Action<INetChannel, byte[]> OnReceive;
 
@@ -41,43 +38,43 @@ namespace Duo1JFramework.Net
             }
 
             IPAddress address = addresses[0];
-            client = new UdpClient(address.AddressFamily);
-            remoteEndPoint = new IPEndPoint(address, port);
-            client.Connect(remoteEndPoint);
-
-            running = true;
-            receiveThread = new Thread(ReceiveLoop);
-            receiveThread.IsBackground = true;
-            receiveThread.Start();
+            UdpClient connection = new UdpClient(address.AddressFamily);
+            try
+            {
+                connection.Connect(new IPEndPoint(address, port));
+                client = connection;
+                Thread thread = new Thread(() => ReceiveLoop(connection, address.AddressFamily));
+                thread.IsBackground = true;
+                thread.Start();
+            }
+            catch
+            {
+                client = null;
+                connection.Close();
+                throw;
+            }
         }
 
         public void Send(byte[] bytes)
         {
-            if (!IsConnected || bytes == null)
+            UdpClient connection = client;
+            if (connection == null)
             {
-                return;
+                throw new InvalidOperationException("UDP通道未连接");
             }
 
-            client.Send(bytes, bytes.Length);
+            if (bytes == null || bytes.Length == 0)
+            {
+                throw new ArgumentException("UDP消息为空", nameof(bytes));
+            }
+
+            connection.Send(bytes, bytes.Length);
         }
 
         public void Close()
         {
-            running = false;
-
-            try
-            {
-                client?.Close();
-            }
-            catch (Exception e)
-            {
-                OnError?.Invoke(this, e);
-            }
-            finally
-            {
-                client = null;
-                remoteEndPoint = null;
-            }
+            UdpClient connection = Interlocked.Exchange(ref client, null);
+            connection?.Close();
         }
 
         public void Dispose()
@@ -85,15 +82,15 @@ namespace Duo1JFramework.Net
             Close();
         }
 
-        private void ReceiveLoop()
+        private void ReceiveLoop(UdpClient connection, AddressFamily family)
         {
             try
             {
-                while (running && client != null)
+                IPEndPoint any = new IPEndPoint(family == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
+                while (Volatile.Read(ref client) == connection)
                 {
-                    IPEndPoint any = new IPEndPoint(IPAddress.Any, 0);
-                    byte[] bytes = client.Receive(ref any);
-                    if (bytes != null && bytes.Length > 0)
+                    byte[] bytes = connection.Receive(ref any);
+                    if (Volatile.Read(ref client) == connection && bytes != null && bytes.Length > 0)
                     {
                         OnReceive?.Invoke(this, bytes);
                     }
@@ -101,10 +98,15 @@ namespace Duo1JFramework.Net
             }
             catch (Exception e)
             {
-                if (running)
+                if (Volatile.Read(ref client) == connection)
                 {
                     OnError?.Invoke(this, e);
                 }
+            }
+            finally
+            {
+                Interlocked.CompareExchange(ref client, null, connection);
+                connection.Close();
             }
         }
     }

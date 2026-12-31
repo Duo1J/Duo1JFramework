@@ -47,10 +47,36 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         public float PrevTime;
 
         /// <summary>
+        /// 创建运行时序列
+        /// </summary>
+        public SkillSequence CreateRuntime()
+        {
+            SkillSequence sequence = new SkillSequence() { Duration = Duration, Loop = Loop };
+            foreach (SequenceTrack track in Tracks)
+            {
+                SequenceTrack runtime = new SequenceTrack()
+                {
+                    Name = track.Name,
+                    Type = track.Type,
+                    Disabled = track.Disabled
+                };
+                foreach (SequenceSegment segment in track.Segments)
+                {
+                    runtime.Segments.Add(segment.CreateRuntime());
+                }
+                sequence.Tracks.Add(runtime);
+            }
+            return sequence;
+        }
+
+        private bool started;
+
+        /// <summary>
         /// 重置
         /// </summary>
         public void Reset()
         {
+            started = false;
             Finished = false;
             CurTime = 0f;
             PrevTime = -1f;
@@ -65,11 +91,16 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         /// </summary>
         public void Sample(SkillContext ctx, float time)
         {
-            PrevTime = CurTime;
+            PrevTime = started ? CurTime : -1f;
+            started = true;
             CurTime = Mathf.Clamp(time, 0f, Duration);
             for (int i = 0; i < Tracks.Count; i++)
             {
                 Tracks[i].Tick(ctx, PrevTime, CurTime);
+                if (Finished)
+                {
+                    break;
+                }
             }
         }
 
@@ -83,37 +114,14 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                 return;
             }
 
-            PrevTime = CurTime;
-            CurTime += Time.deltaTime;
-
-            if (CurTime >= Duration)
+            Sample(ctx, CurTime + Time.deltaTime);
+            if (!Finished && CurTime >= Duration)
             {
-                CurTime = Duration;
-                for (int i = 0; i < Tracks.Count; i++)
-                {
-                    Tracks[i].Tick(ctx, PrevTime, CurTime);
-                }
-
+                Interrupt(ctx);
                 if (Loop)
                 {
-                    for (int i = 0; i < Tracks.Count; i++)
-                    {
-                        Tracks[i].ForceExit(ctx);
-                        Tracks[i].Reset();
-                    }
-                    PrevTime = -1f;
-                    CurTime = 0f;
+                    Reset();
                 }
-                else
-                {
-                    Finished = true;
-                }
-                return;
-            }
-
-            for (int i = 0; i < Tracks.Count; i++)
-            {
-                Tracks[i].Tick(ctx, PrevTime, CurTime);
             }
         }
 
@@ -122,11 +130,11 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         /// </summary>
         public void Interrupt(SkillContext ctx)
         {
+            Finished = true;
             for (int i = 0; i < Tracks.Count; i++)
             {
                 Tracks[i].ForceExit(ctx);
             }
-            Finished = true;
         }
     }
 }

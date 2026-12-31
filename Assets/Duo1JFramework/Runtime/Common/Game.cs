@@ -17,6 +17,12 @@ namespace Duo1JFramework
         /// </summary>
         public static bool IsQuit { get; set; }
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetQuit()
+        {
+            IsQuit = false;
+        }
+
         /// <summary>
         /// 是否游戏运行中
         /// </summary>

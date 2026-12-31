@@ -14,14 +14,25 @@ namespace Duo1JFramework
 
             Game.IsQuit = true;
 
-            EventManager.Instance.Broadcast(eEvent.APP_QUIT);
-
-            Framework.Shutdown();
+            try
+            {
+                if (EventManager.TryGetInstance(out EventManager eventManager))
+                {
+                    eventManager.Broadcast(eEvent.APP_QUIT);
+                }
+            }
+            finally
+            {
+                Framework.Shutdown();
+            }
         }
 
         private void OnApplicationFocus(bool focus)
         {
-            //Log.Info($"OnApplicationFocus: {focus}");
+            if (Game.IsQuit || IsDisposed)
+            {
+                return;
+            }
 
             if (focus)
                 EventManager.Instance.Broadcast(eEvent.APP_FOCUS);
@@ -31,7 +42,10 @@ namespace Duo1JFramework
 
         private void OnApplicationPause(bool pause)
         {
-            //Log.Info($"OnApplicationFocus: {pause}");
+            if (Game.IsQuit || IsDisposed)
+            {
+                return;
+            }
 
             if (pause)
                 EventManager.Instance.Broadcast(eEvent.APP_PAUSE);

@@ -58,6 +58,8 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         /// </summary>
         public CombatUnitController Owner => System == null ? null : System.Owner;
 
+        private float BattleTime => Owner == null ? BattleSystem.BattleTime : Owner.BattleTime;
+
         /// <summary>
         /// 当前状态
         /// </summary>
@@ -85,7 +87,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                     return 0f;
                 }
 
-                float remain = CooldownEndTime - Time.time;
+                float remain = CooldownEndTime - BattleTime;
                 return remain > 0f ? remain : 0f;
             }
         }
@@ -102,7 +104,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                     return 0f;
                 }
 
-                return Time.time - ActiveStartTime;
+                return BattleTime - ActiveStartTime;
             }
         }
 
@@ -161,7 +163,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
             }
 
             State = EAbilityState.Active;
-            ActiveStartTime = Time.time;
+            ActiveStartTime = BattleTime;
 
             foreach (AbilityTag tag in ActivationOwnedTags)
             {
@@ -189,7 +191,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         {
             if (State == EAbilityState.Cooldown)
             {
-                if (Time.time >= CooldownEndTime)
+                if (BattleTime >= CooldownEndTime)
                 {
                     State = EAbilityState.Idle;
                 }
@@ -227,7 +229,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
 
             if (Cooldown > 0f)
             {
-                CooldownEndTime = Time.time + Cooldown;
+                CooldownEndTime = BattleTime + Cooldown;
                 State = EAbilityState.Cooldown;
             }
             else

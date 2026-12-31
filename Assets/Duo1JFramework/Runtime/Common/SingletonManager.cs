@@ -23,6 +23,8 @@ namespace Duo1JFramework
 
         #region Singleton Management
 
+        internal static bool Disposing { get; private set; }
+
         /// <summary>
         /// 单例集合
         /// </summary>
@@ -90,29 +92,40 @@ namespace Duo1JFramework
         /// </summary>
         public static void DisposeAll()
         {
-            Log.Info("停止所有单例");
-
-            if (singletonSet != null)
+            if (Disposing)
             {
-                List<ISingleton> singletonList = new List<ISingleton>(singletonSet);
-                foreach (ISingleton singleton in singletonList)
+                return;
+            }
+
+            Disposing = true;
+            try
+            {
+                Log.Info("停止所有单例");
+                DisposeSet(singletonSet);
+                DisposeSet(monoSingletonSet);
+            }
+            finally
+            {
+                Disposing = false;
+            }
+        }
+
+        private static void DisposeSet(HashSet<ISingleton> set)
+        {
+            List<ISingleton> list = new List<ISingleton>(set);
+            foreach (ISingleton singleton in list)
+            {
+                try
                 {
                     singleton?.Dispose();
                 }
-
-                singletonSet.Clear();
-            }
-
-            if (monoSingletonSet != null)
-            {
-                List<ISingleton> monoSingletonList = new List<ISingleton>(monoSingletonSet);
-                foreach (ISingleton monoSingleton in monoSingletonList)
+                catch (System.Exception e)
                 {
-                    monoSingleton?.Dispose();
+                    Assert.ExceptHandle(e, $"销毁单例异常: {singleton?.GetType().FullName}");
                 }
-
-                monoSingletonSet.Clear();
             }
+
+            set.Clear();
         }
 
         #endregion Singleton Management

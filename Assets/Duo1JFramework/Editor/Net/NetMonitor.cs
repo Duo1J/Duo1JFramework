@@ -15,7 +15,6 @@ namespace Duo1JFramework.Net
         private static readonly Dictionary<ENetMessageFormat, INetMessageCodec> codecMap = new Dictionary<ENetMessageFormat, INetMessageCodec>()
         {
             [ENetMessageFormat.Json] = new JsonNetMessageCodec(),
-            [ENetMessageFormat.Protobuf] = new ProtobufNetMessageCodec(),
         };
 
         private readonly List<NetMonitorItem> itemList = new List<NetMonitorItem>();

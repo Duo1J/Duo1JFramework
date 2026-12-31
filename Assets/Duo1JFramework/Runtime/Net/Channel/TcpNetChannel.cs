@@ -2,6 +2,7 @@
 using System.IO;
 using System.Net.Sockets;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Duo1JFramework.Net
 {
@@ -10,16 +11,19 @@ namespace Duo1JFramework.Net
     /// </summary>
     public class TcpNetChannel : INetChannel
     {
-        private TcpClient client;
-        private NetworkStream stream;
-        private Thread receiveThread;
-        private volatile bool running;
+        public const int MAX_MESSAGE_LENGTH = 4 * 1024 * 1024;
+        public const int CONNECT_TIMEOUT = 10000;
+
+        private readonly object connectionLock = new object();
+        private readonly object sendLock = new object();
+        private volatile TcpClient client;
+        private volatile NetworkStream stream;
 
         public string ChannelId { get; private set; }
 
         public ENetProtocol Protocol => ENetProtocol.TCP;
 
-        public bool IsConnected => client != null && client.Connected;
+        public bool IsConnected => stream != null;
 
         public event Action<INetChannel, byte[]> OnReceive;
 
@@ -32,49 +36,105 @@ namespace Duo1JFramework.Net
 
         public void Connect(string host, int port)
         {
-            Close();
+            _ = ConnectAsync(host, port);
+        }
 
-            client = new TcpClient();
-            client.NoDelay = true;
-            client.Connect(host, port);
-            stream = client.GetStream();
+        /// <summary>
+        /// 异步连接，超时时间单位为毫秒
+        /// </summary>
+        public async Task<bool> ConnectAsync(string host, int port, int timeout = CONNECT_TIMEOUT, CancellationToken token = default)
+        {
+            TcpClient connection = new TcpClient() { NoDelay = true };
+            lock (connectionLock)
+            {
+                Close();
+                client = connection;
+            }
 
-            running = true;
-            receiveThread = new Thread(ReceiveLoop);
-            receiveThread.IsBackground = true;
-            receiveThread.Start();
+            try
+            {
+                using (CancellationTokenSource source = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    source.CancelAfter(timeout);
+                    using (source.Token.Register(connection.Close))
+                    {
+                        try
+                        {
+                            await connection.ConnectAsync(host, port).ConfigureAwait(false);
+                        }
+                        catch (Exception e) when (source.IsCancellationRequested && !token.IsCancellationRequested)
+                        {
+                            throw new TimeoutException("TCP连接超时", e);
+                        }
+                    }
+                    token.ThrowIfCancellationRequested();
+                }
+
+                lock (connectionLock)
+                {
+                    if (client != connection)
+                    {
+                        return false;
+                    }
+
+                    NetworkStream input = connection.GetStream();
+                    stream = input;
+                    Thread thread = new Thread(() => ReceiveLoop(connection, input));
+                    thread.IsBackground = true;
+                    thread.Start();
+                }
+
+                return true;
+            }
+            catch (Exception e)
+            {
+                if (CloseConnection(connection) && !token.IsCancellationRequested)
+                {
+                    OnError?.Invoke(this, e);
+                }
+                return false;
+            }
         }
 
         public void Send(byte[] bytes)
         {
-            if (!IsConnected || stream == null || bytes == null)
+            if (bytes == null || bytes.Length == 0 || bytes.Length > MAX_MESSAGE_LENGTH)
             {
-                return;
+                throw new ArgumentException("TCP消息长度无效", nameof(bytes));
             }
 
-            byte[] lengthBytes = BitConverter.GetBytes(bytes.Length);
-            stream.Write(lengthBytes, 0, lengthBytes.Length);
-            stream.Write(bytes, 0, bytes.Length);
-            stream.Flush();
+            lock (sendLock)
+            {
+                NetworkStream output = stream;
+                if (output == null)
+                {
+                    throw new InvalidOperationException("TCP通道未连接");
+                }
+
+                byte[] lengthBytes = BitConverter.GetBytes(bytes.Length);
+                output.Write(lengthBytes, 0, lengthBytes.Length);
+                output.Write(bytes, 0, bytes.Length);
+            }
         }
 
         public void Close()
         {
-            running = false;
+            CloseConnection(client);
+        }
 
-            try
+        private bool CloseConnection(TcpClient connection)
+        {
+            lock (connectionLock)
             {
-                stream?.Close();
-                client?.Close();
-            }
-            catch (Exception e)
-            {
-                OnError?.Invoke(this, e);
-            }
-            finally
-            {
+                if (connection == null || client != connection)
+                {
+                    return false;
+                }
+
                 stream = null;
                 client = null;
+                connection.Close();
+                return true;
             }
         }
 
@@ -83,26 +143,26 @@ namespace Duo1JFramework.Net
             Close();
         }
 
-        private void ReceiveLoop()
+        private void ReceiveLoop(TcpClient connection, NetworkStream input)
         {
             try
             {
-                while (running && stream != null)
+                while (client == connection)
                 {
-                    byte[] lengthBytes = ReadExactly(sizeof(int));
+                    byte[] lengthBytes = ReadExactly(input, sizeof(int));
                     if (lengthBytes == null)
                     {
                         break;
                     }
 
                     int length = BitConverter.ToInt32(lengthBytes, 0);
-                    if (length <= 0)
+                    if (length <= 0 || length > MAX_MESSAGE_LENGTH)
                     {
-                        continue;
+                        throw new InvalidDataException($"TCP消息长度无效: {length}");
                     }
 
-                    byte[] body = ReadExactly(length);
-                    if (body == null)
+                    byte[] body = ReadExactly(input, length);
+                    if (body == null || client != connection)
                     {
                         break;
                     }
@@ -112,20 +172,24 @@ namespace Duo1JFramework.Net
             }
             catch (Exception e)
             {
-                if (running)
+                if (client == connection)
                 {
                     OnError?.Invoke(this, e);
                 }
             }
+            finally
+            {
+                CloseConnection(connection);
+            }
         }
 
-        private byte[] ReadExactly(int length)
+        private static byte[] ReadExactly(NetworkStream input, int length)
         {
             byte[] buffer = new byte[length];
             int offset = 0;
-            while (running && offset < length)
+            while (offset < length)
             {
-                int read = stream.Read(buffer, offset, length - offset);
+                int read = input.Read(buffer, offset, length - offset);
                 if (read <= 0)
                 {
                     return null;
@@ -134,7 +198,7 @@ namespace Duo1JFramework.Net
                 offset += read;
             }
 
-            return offset == length ? buffer : null;
+            return buffer;
         }
     }
 }

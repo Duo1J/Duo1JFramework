@@ -11,7 +11,7 @@ namespace Duo1JFramework.Event
         /// <summary>
         /// 类型事件字典
         /// </summary>
-        private Dictionary<Type, HashSet<object>> typeEventDict = null;
+        private Dictionary<Type, EventListeners<BaseTypeEvent>> typeEventDict = null;
 
         /// <summary>
         /// 订阅类型事件
@@ -20,7 +20,7 @@ namespace Duo1JFramework.Event
         {
             Assert.NotNullArg(callback, "callback");
 
-            RegisterType(typeof(T), callback);
+            RegisterTypeInternal(typeof(T), callback, (e) => callback((T)e));
         }
 
         /// <summary>
@@ -31,21 +31,21 @@ namespace Duo1JFramework.Event
             Assert.NotNullArg(t, "t");
             Assert.NotNullArg(callback, "callback");
 
-            RegisterType(t, callback);
+            RegisterTypeInternal(t, callback, callback);
         }
 
         /// <summary>
         /// 订阅类型事件
         /// </summary>
-        private void RegisterType(Type t, object callback)
+        private void RegisterTypeInternal(Type t, Delegate callback, Action<BaseTypeEvent> action)
         {
-            if (!typeEventDict.TryGetValue(t, out HashSet<object> set))
+            if (!typeEventDict.TryGetValue(t, out EventListeners<BaseTypeEvent> set))
             {
-                set = new HashSet<object>();
+                set = new EventListeners<BaseTypeEvent>();
                 typeEventDict.Add(t, set);
             }
 
-            set.Add(callback);
+            set.Add(callback, action);
         }
 
         /// <summary>
@@ -77,13 +77,13 @@ namespace Duo1JFramework.Event
             Assert.NotNullArg(t, "t");
             Assert.NotNullArg(callback, "callback");
 
-            if (!typeEventDict.TryGetValue(t, out HashSet<object> set))
+            if (!typeEventDict.TryGetValue(t, out EventListeners<BaseTypeEvent> set))
             {
                 Log.ErrorForce($"类型事件 `{t.FullName}` 未找到任何订阅，无法取消");
                 return false;
             }
 
-            return set.Remove(callback);
+            return callback is Delegate action && set.Remove(action);
         }
 
         /// <summary>
@@ -119,29 +119,15 @@ namespace Duo1JFramework.Event
         {
             Assert.NotNullArg(e, "e");
 
-            if (typeEventDict.TryGetValue(typeof(T), out HashSet<object> set))
+            if (typeEventDict.TryGetValue(typeof(T), out EventListeners<BaseTypeEvent> set))
             {
-                if (set.Count > 0)
-                {
-                    object[] actionArr = new object[set.Count];
-                    set.CopyTo(actionArr);
-
-                    foreach (object action in actionArr)
-                    {
-                        if (action == null)
-                        {
-                            continue;
-                        }
-
-                        action.Convert<Action<T>>()?.Invoke(e);
-                    }
-                }
+                set.Broadcast(e);
             }
         }
 
         public TypeEventModel()
         {
-            typeEventDict = new Dictionary<Type, HashSet<object>>();
+            typeEventDict = new Dictionary<Type, EventListeners<BaseTypeEvent>>();
         }
     }
 }

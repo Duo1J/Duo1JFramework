@@ -38,6 +38,10 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         /// </summary>
         public event Action<float, float> OnValueChanged;
 
+        private float add;
+        private float multiplier = 1f;
+        private float? overrideValue;
+
         public AttributeValue(EAttribute type, float baseValue)
         {
             Type = type;
@@ -46,11 +50,25 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         }
 
         /// <summary>
-        /// 设置基础值 (会同步刷新当前值, 修改器需外部叠加计算)
+        /// 设置基础值并刷新当前值
         /// </summary>
         public void SetBaseValue(float value)
         {
-            BaseValue = value;
+            BaseValue = value < MinValue ? MinValue : (value > MaxValue ? MaxValue : value);
+            Refresh();
+        }
+
+        internal void SetModifiers(float add, float multiplier, float? overrideValue)
+        {
+            this.add = add;
+            this.multiplier = multiplier;
+            this.overrideValue = overrideValue;
+            Refresh();
+        }
+
+        private void Refresh()
+        {
+            SetCurrentValue(overrideValue ?? (BaseValue + add) * multiplier);
         }
 
         /// <summary>
@@ -59,6 +77,11 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         public void SetCurrentValue(float value)
         {
             float clamped = value < MinValue ? MinValue : (value > MaxValue ? MaxValue : value);
+            if (add == 0f && multiplier == 1f && !overrideValue.HasValue)
+            {
+                BaseValue = clamped;
+            }
+
             if (Math.Abs(clamped - CurrentValue) < 1e-6f)
             {
                 return;
@@ -77,13 +100,13 @@ namespace Duo1JFramework.Gameplay.BattleSystem
             switch (op)
             {
                 case EAttributeModifierOp.Add:
-                    SetCurrentValue(CurrentValue + magnitude);
+                    SetBaseValue(BaseValue + magnitude);
                     break;
                 case EAttributeModifierOp.Multiply:
-                    SetCurrentValue(CurrentValue * (1f + magnitude));
+                    SetBaseValue(BaseValue * (1f + magnitude));
                     break;
                 case EAttributeModifierOp.Override:
-                    SetCurrentValue(magnitude);
+                    SetBaseValue(magnitude);
                     break;
             }
         }

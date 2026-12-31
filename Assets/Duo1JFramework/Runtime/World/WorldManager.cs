@@ -41,9 +41,15 @@ namespace Duo1JFramework.World
         private Dictionary<string, BaseWorldController> worldDict;
 
         /// <summary>
-        /// 加载中回调字典
+        /// 加载中的世界
         /// </summary>
-        private Dictionary<string, List<Action<WorldLoadResult>>> loadingCallbackDict;
+        private Dictionary<string, WorldLoadRequest> loadingDict;
+
+        private class WorldLoadRequest
+        {
+            public WorldData Data;
+            public readonly List<Action<WorldLoadResult>> Callbacks = new List<Action<WorldLoadResult>>();
+        }
 
         /// <summary>
         /// 世界数量
@@ -53,7 +59,7 @@ namespace Duo1JFramework.World
         /// <summary>
         /// 加载中世界数量
         /// </summary>
-        public int LoadingWorldCount => loadingCallbackDict == null ? 0 : loadingCallbackDict.Count;
+        public int LoadingWorldCount => loadingDict == null ? 0 : loadingDict.Count;
 
         /// <summary>
         /// 加载世界场景
@@ -63,21 +69,40 @@ namespace Duo1JFramework.World
             Assert.NotNullArg(worldData, "worldData");
             Assert.NotNullArg(callback, "callback");
 
-            if (worldDict.ContainsKey(worldData.Name))
+            if (IsDisposed)
             {
-                callback(WorldLoadResult.CreateSuccess(worldData, worldDict[worldData.Name]));
+                callback.InvokeSafe(WorldLoadResult.CreateFail(worldData, "世界管理器已释放"));
                 return;
             }
 
-            if (loadingCallbackDict.TryGetValue(worldData.Name, out List<Action<WorldLoadResult>> callbacks))
+            if (worldDict.TryGetValue(worldData.Name, out BaseWorldController controller))
             {
-                callbacks.Add(callback);
+                callback.InvokeSafe(WorldLoadResult.CreateSuccess(controller.WorldData, controller));
                 return;
             }
 
-            loadingCallbackDict.Add(worldData.Name, new List<Action<WorldLoadResult>>() { callback });
-            OnWorldLoadStart?.Invoke(worldData);
-            LoadWorldAsset(worldData);
+            if (loadingDict.TryGetValue(worldData.Name, out WorldLoadRequest request))
+            {
+                request.Callbacks.Add(callback);
+                return;
+            }
+
+            request = new WorldLoadRequest() { Data = worldData };
+            request.Callbacks.Add(callback);
+            loadingDict.Add(worldData.Name, request);
+            OnWorldLoadStart?.InvokeSafe(worldData);
+            if (IsLoading(request))
+            {
+                try
+                {
+                    LoadWorldAsset(request);
+                }
+                catch (Exception e)
+                {
+                    Assert.ExceptHandle(e);
+                    CompleteLoad(request, WorldLoadResult.CreateFail(worldData, e.Message));
+                }
+            }
         }
 
         /// <summary>
@@ -142,6 +167,13 @@ namespace Duo1JFramework.World
         /// </summary>
         public void DestroyWorld(string worldName)
         {
+            if (loadingDict.TryGetValue(worldName, out WorldLoadRequest request))
+            {
+                loadingDict.Remove(worldName);
+                NotifyCallbacks(request, WorldLoadResult.CreateFail(request.Data, $"取消加载世界`{worldName}`"));
+                return;
+            }
+
             if (!worldDict.ContainsKey(worldName))
             {
                 return;
@@ -150,9 +182,9 @@ namespace Duo1JFramework.World
             BaseWorldController controller = worldDict[worldName];
             worldDict.Remove(worldName);
 
-            OnWorldBeforeDestroy?.Invoke(controller);
+            OnWorldBeforeDestroy?.InvokeSafe(controller);
             controller.Destroy();
-            OnWorldDestroyed?.Invoke(worldName);
+            OnWorldDestroyed?.InvokeSafe(worldName);
         }
 
         /// <summary>
@@ -161,6 +193,7 @@ namespace Duo1JFramework.World
         public void UnloadAllWorlds()
         {
             List<string> worldNameList = new List<string>(worldDict.Keys);
+            worldNameList.AddRange(loadingDict.Keys);
             foreach (string worldName in worldNameList)
             {
                 DestroyWorld(worldName);
@@ -194,7 +227,7 @@ namespace Duo1JFramework.World
         /// </summary>
         public bool IsWorldLoading(string worldName)
         {
-            return loadingCallbackDict.ContainsKey(worldName);
+            return loadingDict.ContainsKey(worldName);
         }
 
         /// <summary>
@@ -210,18 +243,19 @@ namespace Duo1JFramework.World
         /// <summary>
         /// 加载世界资源
         /// </summary>
-        private void LoadWorldAsset(WorldData worldData)
+        private void LoadWorldAsset(WorldLoadRequest request)
         {
+            WorldData worldData = request.Data;
             if (worldData.Sync)
             {
                 IAssetHandle<GameObject> handle = AssetManager.Instance.LoadByTypeSync<GameObject>(worldData.Path, worldData.LoadType);
-                LoadWorldAssetPostProcess(handle, worldData);
+                LoadWorldAssetPostProcess(handle, request);
             }
             else
             {
                 AssetManager.Instance.LoadByType<GameObject>(worldData.Path, (handle) =>
                 {
-                    LoadWorldAssetPostProcess(handle, worldData);
+                    LoadWorldAssetPostProcess(handle, request);
                 }, worldData.LoadType);
             }
         }
@@ -229,80 +263,107 @@ namespace Duo1JFramework.World
         /// <summary>
         /// 加载世界资源后处理
         /// </summary>
-        private void LoadWorldAssetPostProcess(IAssetHandle<GameObject> handle, WorldData worldData)
+        private void LoadWorldAssetPostProcess(IAssetHandle<GameObject> handle, WorldLoadRequest request)
         {
-            if (!loadingCallbackDict.ContainsKey(worldData.Name))
+            if (!IsLoading(request))
             {
                 handle?.Release();
                 return;
             }
 
-            if (handle == null || handle.Error())
+            WorldData worldData = request.Data;
+            GameObject go = null;
+            BaseWorldController controller;
+            try
             {
-                CompleteLoad(WorldLoadResult.CreateFail(worldData, $"加载世界`{worldData.Path}`失败"));
-                handle?.Release();
+                go = handle.InstantiateAndBind();
+                if (go == null)
+                {
+                    CompleteLoad(request, WorldLoadResult.CreateFail(worldData, $"加载世界`{worldData.Path}`失败"));
+                    return;
+                }
+
+                go.name = string.IsNullOrEmpty(worldData.InstanceName) ? worldData.Name : worldData.InstanceName;
+                go.SetParent(Root.WorldRoot);
+
+                controller = go.GetComponent<BaseWorldController>();
+                if (controller == null)
+                {
+                    Log.Warn($"世界`{worldData.Path}`未挂载`BaseWorldController`的派生组件, 默认挂载`DefaultWorldController`");
+                    controller = go.AddComponent<DefaultWorldController>();
+                }
+
+                controller.Init(worldData);
+                if (!IsLoading(request))
+                {
+                    controller.Destroy();
+                    return;
+                }
+
+                worldDict.Add(worldData.Name, controller);
+            }
+            catch (Exception e)
+            {
+                go?.DestroySmart();
+                Assert.ExceptHandle(e);
+                CompleteLoad(request, WorldLoadResult.CreateFail(worldData, e.Message));
                 return;
             }
 
-            GameObject go = handle.Instantiate();
-            handle.Release();
-            handle = null;
-
-            if (go == null)
-            {
-                CompleteLoad(WorldLoadResult.CreateFail(worldData, $"实例化世界`{worldData.Path}`失败"));
-                return;
-            }
-
-            go.name = string.IsNullOrEmpty(worldData.InstanceName) ? worldData.Name : worldData.InstanceName;
-            go.SetParent(Root.WorldRoot);
-
-            BaseWorldController controller = go.GetComponent<BaseWorldController>();
-            if (controller == null)
-            {
-                Log.Warn($"世界`{worldData.Path}`未挂载`BaseWorldController`的派生组件, 默认挂载`DefaultWorldController`");
-                controller = go.AddComponent<DefaultWorldController>();
-            }
-
-            controller.Init(worldData);
-            worldDict.Add(worldData.Name, controller);
-
-            CompleteLoad(WorldLoadResult.CreateSuccess(worldData, controller));
+            CompleteLoad(request, WorldLoadResult.CreateSuccess(worldData, controller));
         }
 
-        private void CompleteLoad(WorldLoadResult result)
+        private bool IsLoading(WorldLoadRequest request)
         {
-            List<Action<WorldLoadResult>> callbacks = loadingCallbackDict[result.WorldData.Name];
-            loadingCallbackDict.Remove(result.WorldData.Name);
+            return !IsDisposed && loadingDict.TryGetValue(request.Data.Name, out WorldLoadRequest current) && current == request;
+        }
 
+        private void CompleteLoad(WorldLoadRequest request, WorldLoadResult result)
+        {
+            if (!IsLoading(request))
+            {
+                return;
+            }
+
+            loadingDict.Remove(request.Data.Name);
             if (result.Success)
             {
-                OnWorldLoaded?.Invoke(result.Controller);
+                OnWorldLoaded?.InvokeSafe(result.Controller);
             }
             else
             {
                 Log.ErrorForce(result.Error);
-                OnWorldLoadFailed?.Invoke(result);
+                OnWorldLoadFailed?.InvokeSafe(result);
             }
 
-            foreach (Action<WorldLoadResult> callback in callbacks)
+            NotifyCallbacks(request, result);
+        }
+
+        private void NotifyCallbacks(WorldLoadRequest request, WorldLoadResult result)
+        {
+            foreach (Action<WorldLoadResult> callback in request.Callbacks)
             {
-                callback(result);
+                callback.InvokeSafe(result);
             }
+            request.Callbacks.Clear();
         }
 
         protected override void OnDispose()
         {
+            foreach (WorldLoadRequest request in loadingDict.Values)
+            {
+                request.Callbacks.Clear();
+            }
+            loadingDict.Clear();
             UnloadAllWorlds();
-            loadingCallbackDict.Clear();
-            loadingCallbackDict = null;
+            loadingDict = null;
             worldDict = null;
         }
 
         protected override void OnInit()
         {
             worldDict = new Dictionary<string, BaseWorldController>();
-            loadingCallbackDict = new Dictionary<string, List<Action<WorldLoadResult>>>();
+            loadingDict = new Dictionary<string, WorldLoadRequest>();
         }
 
 #if UNITY_EDITOR
@@ -330,7 +391,7 @@ namespace Duo1JFramework.World
             GUILayout.Space(5);
 
             GUILayout.Label("加载中世界列表");
-            foreach (string worldName in loadingCallbackDict.Keys)
+            foreach (string worldName in loadingDict.Keys)
             {
                 GUILayout.Label(worldName);
             }

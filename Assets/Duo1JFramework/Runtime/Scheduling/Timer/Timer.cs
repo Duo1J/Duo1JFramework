@@ -9,19 +9,22 @@ namespace Duo1JFramework.Scheduling
     public class Timer : IEditorDrawer
     {
         /// <summary>
-        /// 周期 (毫秒数/帧数)
+        /// 周期 (秒数/帧数)
         /// </summary>
         private float interval;
 
+        private const int MAX_EXECUTE_PER_TICK = 8;
+        private int version;
+
         /// <summary>
-        /// 当前运行时间 (毫秒数/帧数)
+        /// 当前运行时间 (秒数/帧数)
         /// </summary>
         private float curInterval;
 
         /// <summary>
-        /// 重复次数，<0 (Def.TIMER_REPEAT_FOREVER)为无限
+        /// 重复次数，<0 (Def.Timer.REPEAT_FOREVER)为无限
         /// </summary>
-        /// <see cref="Def.TIMER_REPEAT_FOREVER"/>
+        /// <see cref="Def.Timer.REPEAT_FOREVER"/>
         private int repeat;
 
         /// <summary>
@@ -70,6 +73,11 @@ namespace Duo1JFramework.Scheduling
             {
                 return this;
             }
+            if (!isFrameTimer)
+            {
+                startTime = Time.unscaledTime - curInterval;
+            }
+
             isRunning = true;
             TimerManager.Instance.RegisterTimer(this);
 
@@ -86,8 +94,15 @@ namespace Duo1JFramework.Scheduling
         /// </summary>
         public Timer Stop()
         {
-            isRunning = false;
-            TimerManager.Instance.UnRegisterTimer(this);
+            version++;
+            if (isRunning)
+            {
+                isRunning = false;
+                if (TimerManager.TryGetInstance(out TimerManager manager))
+                {
+                    manager.UnRegisterTimer(this);
+                }
+            }
 
             return this;
         }
@@ -113,16 +128,18 @@ namespace Duo1JFramework.Scheduling
         {
             init = false;
             Stop();
+            callback = null;
+            stackTrace_Debug = null;
         }
 
         /// <summary>
         /// 计时器初始化
         /// </summary>
-        /// <param name="interval">毫秒数/帧数</param>
+        /// <param name="interval">秒数/帧数</param>
         /// <param name="isFrameTimer">是否是帧计时器</param>
-        /// <param name="repeat">重复次数，<0 (Def.TIMER_REPEAT_FOREVER)为无限</param>
+        /// <param name="repeat">重复次数，<0 (Def.Timer.REPEAT_FOREVER)为无限</param>
         /// <param name="callback">计时回调</param>
-        /// <see cref="Def.TIMER_REPEAT_FOREVER"/>
+        /// <see cref="Def.Timer.REPEAT_FOREVER"/>
         public Timer Init(float interval, bool isFrameTimer, Action callback, int repeat)
         {
             if (interval <= 0)
@@ -186,23 +203,26 @@ namespace Duo1JFramework.Scheduling
 
         private void Execute()
         {
-            if (isFrameTimer)
+            int executeTimes = isFrameTimer ? 1 : Mathf.Clamp(Mathf.FloorToInt(curInterval / interval), 1, MAX_EXECUTE_PER_TICK);
+            int currentVersion = version;
+            for (int i = 0; i < executeTimes; i++)
             {
-                InvokeCallbackSafe();
-                startTime = Time.unscaledTime;
-            }
-            else
-            {
-                int executeTimes = Mathf.Max(1, Mathf.FloorToInt(curInterval / interval));
-                for (int i = 0; i < executeTimes; i++)
+                curInterval = isFrameTimer ? 0 : Mathf.Max(0, curInterval - interval);
+                startTime = Time.unscaledTime - curInterval;
+                curRepeat++;
+                if (repeat != Def.Timer.REPEAT_FOREVER && curRepeat >= repeat)
                 {
+                    Stop();
                     InvokeCallbackSafe();
+                    return;
                 }
-                startTime = Mathf.Max(0, Time.unscaledTime - curInterval % interval);
-            }
 
-            curInterval = 0;
-            curRepeat++;
+                InvokeCallbackSafe();
+                if (!isRunning || currentVersion != version)
+                {
+                    return;
+                }
+            }
         }
 
         private void InvokeCallbackSafe()

@@ -15,6 +15,8 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         /// </summary>
         public SkillContext Context { get; private set; }
 
+        public SkillSequence Sequence { get; private set; }
+
         public SkillAbility(SkillConfig skillConfig)
         {
             Config = skillConfig;
@@ -66,7 +68,8 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                 Config = Config
             };
 
-            Config.Sequence.Reset();
+            Sequence ??= Config.Sequence.CreateRuntime();
+            Sequence.Reset();
         }
 
         protected override void OnTick()
@@ -76,18 +79,18 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                 return;
             }
 
-            Config.Sequence.Tick(Context);
-            if (Config.Sequence.Finished)
+            Sequence.Tick(Context);
+            if (Sequence.Finished)
             {
                 EndAbility();
             }
         }
 
-        protected override void OnCancel()
+        protected override void OnEnd()
         {
-            if (Config != null && Config.Sequence != null)
+            if (Sequence != null && !Sequence.Finished)
             {
-                Config.Sequence.Interrupt(Context);
+                Sequence.Interrupt(Context);
             }
         }
     }

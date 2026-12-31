@@ -88,10 +88,11 @@ namespace Duo1JFramework.TimelineAPI
                 return null;
             }
 
-            GameObject go = handle.Instantiate();
+            GameObject go = null;
             try
             {
-                return new TimelineData(go);
+                go = handle.InstantiateAndBind();
+                return go == null ? null : new TimelineData(go);
             }
             catch (Exception e)
             {

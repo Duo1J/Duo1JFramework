@@ -69,6 +69,11 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         /// </summary>
         public Animator Animator => ActorController != null ? ActorController.GetAnimator() : null;
 
+        private float? disableTime;
+        private float inactiveDuration;
+
+        internal float BattleTime => (disableTime ?? BattleSystem.BattleTime) - inactiveDuration;
+
         protected virtual void Awake()
         {
             ActorController = GetComponent<BaseActorController>();
@@ -99,20 +104,25 @@ namespace Duo1JFramework.Gameplay.BattleSystem
             }
 
             Attributes.OnAttributeChanged += HandleAttributeChanged;
-
-            Reg.RegisterUpdate(OnUpdate);
         }
 
         protected virtual void OnEnable()
         {
-            if (EventManager.TryGetInstance(out EventManager eventManager))
+            if (disableTime.HasValue)
             {
-                eventManager.BroadcastType(new CombatUnitCreatedEvent(this));
+                inactiveDuration += BattleSystem.BattleTime - disableTime.Value;
+                disableTime = null;
             }
+
+            Reg.RegisterUpdate(OnUpdate);
+            BattleSystem.Instance.Trigger();
+            EventManager.Instance.BroadcastType(new CombatUnitCreatedEvent(this));
         }
 
         protected virtual void OnDisable()
         {
+            disableTime = BattleSystem.BattleTime;
+            Reg.UnRegisterUpdate();
             if (EventManager.TryGetInstance(out EventManager eventManager))
             {
                 eventManager.BroadcastType(new CombatUnitDestroyedEvent(this));
@@ -136,6 +146,11 @@ namespace Duo1JFramework.Gameplay.BattleSystem
 
         private void OnUpdate()
         {
+            if (!isActiveAndEnabled || (BattleSystem.TryGetInstance(out BattleSystem battle) && battle.IsPaused))
+            {
+                return;
+            }
+
             Effects?.Tick();
             Abilities?.Tick();
         }

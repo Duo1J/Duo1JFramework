@@ -1,6 +1,6 @@
 using System;
-using System.IO;
 using System.Collections.Generic;
+using System.IO;
 using UnityEditor;
 using UnityEngine;
 using Duo1JFramework.Pattern.Pipeline;
@@ -34,7 +34,11 @@ namespace Duo1JFramework.Build
                 {
                     case EABPipelineType.Builtin:
                         ABBuiltinPipelineContext context = new ABBuiltinPipelineContext(buildTarget);
-                        state = ABBuiltinPipeline.Build(context);
+                        AppBuilder.BuildWithBackup(PathUtil.GetAssetBundleEditorRoot(), () =>
+                        {
+                            state = ABBuiltinPipeline.Build(context);
+                            return state == EPipelineState.Success;
+                        });
                         break;
                     default:
                         Log.EditorError($"未处理的AssetBundle管线类型: `{pipelineType}`");
@@ -112,10 +116,8 @@ namespace Duo1JFramework.Build
                     return false;
                 }
 
-                ClearAllAssetBundleCopy(false);
-
                 string runtimeRoot = PathUtil.GetAssetBundleRuntimeRoot();
-                return FileUtil.CopyDirectory(editorRoot, runtimeRoot);
+                return AppBuilder.BuildWithBackup(runtimeRoot, () => FileUtil.CopyDirectory(editorRoot, runtimeRoot));
             }
             catch (Exception e)
             {
@@ -134,6 +136,12 @@ namespace Duo1JFramework.Build
         /// </summary>
         public static void DeleteAllManifestCopy()
         {
+            TryDeleteAllManifestCopy();
+        }
+
+        internal static bool TryDeleteAllManifestCopy()
+        {
+            bool success = false;
             EditorUtil.AssetEditing(() =>
             {
                 try
@@ -141,8 +149,12 @@ namespace Duo1JFramework.Build
                     string runtimeRoot = PathUtil.GetAssetBundleRuntimeRoot();
                     List<string> fileList = FileUtil.GetFileInDir(runtimeRoot, null, $"*{Def.Path.MANIFEST_SUFFIX}");
                     List<string> metaFileList = FileUtil.GetFileInDir(runtimeRoot, null, $"*{Def.Path.MANIFEST_SUFFIX}{Def.Path.META_SUFFIX}");
-                    fileList.ForEach(file => FileUtil.DeleteFile(file));
-                    metaFileList.ForEach(file => FileUtil.DeleteFile(file));
+                    fileList.AddRange(metaFileList);
+                    foreach (string file in fileList)
+                    {
+                        File.Delete(file);
+                    }
+                    success = true;
                 }
                 catch (Exception e)
                 {
@@ -151,6 +163,7 @@ namespace Duo1JFramework.Build
             }, "AssetBundleBuilder::DeleteAllManifestCopy");
 
             EditorUtil.SaveAndRefresh("AssetBundleBuilder::DeleteAllManifestCopy");
+            return success;
         }
 
         /// <summary>
@@ -233,9 +246,7 @@ namespace Duo1JFramework.Build
                 string abPath = PathUtil.GetAssetBundlePath(buildData.ABName, true);
                 if (!File.Exists(abPath))
                 {
-                    Log.EditorError($"构建CRC时未找到AssetBundle文件: `{abPath}`");
-                    ab2CrcMap.Add(buildData.ABName, 0);
-                    continue;
+                    throw Except.Create($"构建CRC时未找到AssetBundle文件: `{abPath}`");
                 }
 
                 if (BuildPipeline.GetCRCForAssetBundle(abPath, out uint crc))
@@ -244,8 +255,7 @@ namespace Duo1JFramework.Build
                 }
                 else
                 {
-                    Log.EditorError($"构建CRC失败, AssetBundle: `{abPath}`");
-                    ab2CrcMap.Add(buildData.ABName, 0);
+                    throw Except.Create($"构建CRC失败, AssetBundle: `{abPath}`");
                 }
             }
 
@@ -270,9 +280,7 @@ namespace Duo1JFramework.Build
                 string abPath = PathUtil.GetAssetBundlePath(buildData.ABName, true);
                 if (!File.Exists(abPath))
                 {
-                    Log.EditorError($"构建Hash时未找到AssetBundle文件: `{abPath}`");
-                    ab2HashMap.Add(buildData.ABName, "");
-                    continue;
+                    throw Except.Create($"构建Hash时未找到AssetBundle文件: `{abPath}`");
                 }
 
                 if (BuildPipeline.GetHashForAssetBundle(abPath, out Hash128 hash))
@@ -281,8 +289,7 @@ namespace Duo1JFramework.Build
 
                     if (hash2ABMap.TryGetValue(hashStr, out string existABName))
                     {
-                        Log.EditorError($"构建Hash重复, AssetBundle: `{abPath}`, 已存在AB: `{existABName}`, Hash: `{hashStr}`");
-                        continue;
+                        throw Except.Create($"构建Hash重复, AssetBundle: `{abPath}`, 已存在AB: `{existABName}`, Hash: `{hashStr}`");
                     }
 
                     hash2ABMap.Add(hashStr, buildData.ABName);
@@ -290,8 +297,7 @@ namespace Duo1JFramework.Build
                 }
                 else
                 {
-                    Log.EditorError($"构建Hash失败, AssetBundle: `{abPath}`");
-                    ab2HashMap.Add(buildData.ABName, "");
+                    throw Except.Create($"构建Hash失败, AssetBundle: `{abPath}`");
                 }
             }
 
@@ -316,8 +322,7 @@ namespace Duo1JFramework.Build
                 string abPath = PathUtil.GetAssetBundlePath(buildData.ABName, true);
                 if (!File.Exists(abPath))
                 {
-                    Log.EditorError($"构建MD5时未找到AssetBundle文件: `{abPath}`");
-                    continue;
+                    throw Except.Create($"构建MD5时未找到AssetBundle文件: `{abPath}`");
                 }
 
                 try
@@ -328,14 +333,12 @@ namespace Duo1JFramework.Build
 
                         if (string.IsNullOrEmpty(md5Str))
                         {
-                            Log.EditorError($"构建MD5异常为空, AssetBundle: `{abPath}`");
-                            continue;
+                            throw Except.Create($"构建MD5异常为空, AssetBundle: `{abPath}`");
                         }
 
                         if (md52ABMap.TryGetValue(md5Str, out string existABName))
                         {
-                            Log.EditorError($"构建MD5重复, AssetBundle: `{abPath}`, 已存在AB: `{existABName}`, MD5: `{md5Str}`");
-                            continue;
+                            throw Except.Create($"构建MD5重复, AssetBundle: `{abPath}`, 已存在AB: `{existABName}`, MD5: `{md5Str}`");
                         }
 
                         md52ABMap.Add(md5Str, buildData.ABName);
@@ -345,6 +348,7 @@ namespace Duo1JFramework.Build
                 catch (Exception e)
                 {
                     Assert.ExceptHandle(e, $"构建MD5失败, AssetBundle: `{abPath}`");
+                    throw;
                 }
             }
 
@@ -365,7 +369,7 @@ namespace Duo1JFramework.Build
             }
 
             string mainABRenamePath = PathUtil.GetAssetBundlePath(Def.Path.ASSET_BUNDLE_MAIN_NAME, false);
-            FileUtil.Move(mainABPath, mainABRenamePath);
+            File.Move(mainABPath, mainABRenamePath);
 
             foreach (ABBuildData buildData in buildDatas)
             {
@@ -384,14 +388,14 @@ namespace Duo1JFramework.Build
                 if (ab2NameMap == null)
                 {
                     string renamePath = PathUtil.GetAssetBundlePath(buildData.ABName, false);
-                    FileUtil.Move(abPath, renamePath);
+                    File.Move(abPath, renamePath);
                 }
                 else
                 {
                     if (ab2NameMap.TryGetValue(buildData.ABName, out string name))
                     {
                         string renamePath = PathUtil.GetAssetBundlePath(name, false);
-                        FileUtil.Move(abPath, renamePath);
+                        File.Move(abPath, renamePath);
                     }
                     else
                     {

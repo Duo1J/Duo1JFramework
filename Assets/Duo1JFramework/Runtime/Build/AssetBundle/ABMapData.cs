@@ -291,7 +291,8 @@ namespace Duo1JFramework.Build
                 jsonBytes = CryptoUtil.AesEncrypt(jsonBytes, Def.Asset.ABMapDataAESKeyByte);
             }
 
-            FileUtil.WriteAllBytes(path, jsonBytes);
+            Assert.Guard(jsonBytes != null && jsonBytes.Length > 0, "AB映射数据为空");
+            System.IO.File.WriteAllBytes(path, jsonBytes);
         }
 
         /// <summary>

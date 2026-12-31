@@ -46,7 +46,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                 {
                     return float.PositiveInfinity;
                 }
-                float remain = ExpireTime - UnityEngine.Time.time;
+                float remain = ExpireTime - (Target == null ? BattleSystem.BattleTime : Target.BattleTime);
                 return remain > 0f ? remain : 0f;
             }
         }
@@ -58,7 +58,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         {
             get
             {
-                float remain = NextPeriodTime - UnityEngine.Time.time;
+                float remain = NextPeriodTime - (Target == null ? BattleSystem.BattleTime : Target.BattleTime);
                 return remain > 0f ? remain : 0f;
             }
         }

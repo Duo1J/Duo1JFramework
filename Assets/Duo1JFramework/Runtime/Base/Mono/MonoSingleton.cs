@@ -13,9 +13,9 @@ namespace Duo1JFramework
         private static T instance;
 
         /// <summary>
-        /// 是否正在销毁或已销毁
+        /// 是否正在销毁
         /// </summary>
-        private static bool disposingOrDisposed = false;
+        private static bool disposing = false;
 
         /// <summary>
         /// 是否是单例
@@ -46,12 +46,16 @@ namespace Duo1JFramework
             {
                 if (instance == null)
                 {
-                    if (Game.IsQuit || disposingOrDisposed)
+                    if (Game.IsQuit || disposing || SingletonManager.Disposing)
                     {
                         Log.ErrorForce($"`{typeof(T).FullName}` 正处于退出/销毁阶段，禁止通过Instance重新创建，请在调用前判断 `Game.IsQuit` 或使用 `TryGetInstance`");
                         return null;
                     }
-                    Instance = FindObjectOfType<T>();
+                    T existing = FindObjectOfType<T>();
+                    if (existing is ISingleton singleton && !singleton.IsDisposed)
+                    {
+                        Instance = existing;
+                    }
                     if (instance == null)
                     {
                         GameObject go = new GameObject(typeof(T).Name);
@@ -67,7 +71,7 @@ namespace Duo1JFramework
 
                 if (instance != null)
                 {
-                    disposingOrDisposed = false;
+                    disposing = false;
                     SingletonManager.AddMonoSingleton(instance as ISingleton);
                 }
 
@@ -95,7 +99,7 @@ namespace Duo1JFramework
 
         private void Awake()
         {
-            if (Game.IsQuit || disposingOrDisposed)
+            if (Game.IsQuit || disposing || SingletonManager.Disposing)
             {
                 Log.ErrorForce($"`{typeof(T).FullName}` 在退出/销毁阶段被唤醒，已销毁当前物体: `{gameObject.name}`");
                 gameObject?.DestroySmart();
@@ -118,7 +122,15 @@ namespace Duo1JFramework
                 return;
             }
 
-            OnInit();
+            try
+            {
+                OnInit();
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
         /// <summary>
@@ -134,32 +146,45 @@ namespace Duo1JFramework
             bool isCurrentInstance = ReferenceEquals(instance, this);
             if (isCurrentInstance)
             {
-                disposingOrDisposed = true;
+                disposing = true;
             }
             dispose = true;
 
-            OnDispose();
-
-            if (!goDestroyed && gameObject != null)
+            try
             {
-                goDestroyed = true;
-                gameObject?.DestroySmart();
+                OnDispose();
             }
-
-            if (isCurrentInstance)
+            finally
             {
-                Instance = null;
+                if (isCurrentInstance)
+                {
+                    Instance = null;
+                    disposing = false;
+                }
+
+                DisposeRegister();
+                if (!goDestroyed && gameObject != null)
+                {
+                    goDestroyed = true;
+                    enabled = false;
+                    gameObject.DestroySmart();
+                }
             }
         }
 
         protected override void OnDestroy()
         {
-            base.OnDestroy();
             goDestroyed = true;
-            if (instance == this)
+            try
             {
-                disposingOrDisposed = true;
-                Dispose();
+                if (ReferenceEquals(instance, this))
+                {
+                    Dispose();
+                }
+            }
+            finally
+            {
+                base.OnDestroy();
             }
         }
 

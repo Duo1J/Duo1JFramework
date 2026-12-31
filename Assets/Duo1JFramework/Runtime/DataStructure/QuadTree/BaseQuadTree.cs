@@ -75,8 +75,7 @@ namespace Duo1JFramework.DataStructure
         /// </summary>
         public bool RemoveItem(IQuadTreeItem item)
         {
-            itemList.Remove(item);
-            return root.RemoveItem(item);
+            return itemList.Remove(item) && root.RemoveItem(item);
         }
 
         /// <summary>
@@ -84,11 +83,8 @@ namespace Duo1JFramework.DataStructure
         /// </summary>
         public void UpdateItem(IQuadTreeItem item)
         {
-            if (!itemList.Contains(item))
-            {
-                AddItem(item);
-                return;
-            }
+            RemoveItem(item);
+            AddItem(item);
         }
 
         /// <summary>

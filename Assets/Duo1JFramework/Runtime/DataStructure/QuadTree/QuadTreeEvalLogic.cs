@@ -28,7 +28,7 @@ namespace Duo1JFramework.DataStructure
 
             Vector3 cameraPos = camera.transform.position;
             if (cameraPos.x > bounds.min.x && cameraPos.x < bounds.max.x &&
-                cameraPos.y > bounds.min.y && cameraPos.y < bounds.max.y)
+                cameraPos.z > bounds.min.z && cameraPos.z < bounds.max.z)
             {
                 return true;
             }

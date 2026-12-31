@@ -19,7 +19,6 @@ namespace Duo1JFramework.Bake
         public static readonly List<ITask> Tasks = new List<ITask>()
         {
             new BakeBuiltinTask.CheckStrategy(),
-            new BakeBuiltinTask.ClearBakeData(),
             new BakeBuiltinTask.BakeScene(),
             new BakeBuiltinTask.SaveAndRefresh(),
         };

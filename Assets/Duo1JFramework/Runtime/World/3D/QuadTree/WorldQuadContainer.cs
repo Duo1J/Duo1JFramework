@@ -54,26 +54,13 @@ namespace Duo1JFramework.World
                 return controllerSet.Remove(controller);
             }
 
-            bool remove = false;
+            Assert.NotNull(tree, "四叉树未初始化");
+            bool removed = tree.RemoveItem(item);
             foreach (WorldQuadController con in controllerSet)
             {
-                if (QuadTreeEvalLogic.CheckByBounds(con, item))
-                {
-                    bool flag = con.RemoveItem(item);
-                    if (remove == false)
-                    {
-                        remove = flag;
-                    }
-                }
+                removed |= con.RemoveItem(item);
             }
-
-            if (!remove)
-            {
-                Assert.NotNull(tree, "四叉树未初始化");
-                return tree.RemoveItem(item);
-            }
-
-            return true;
+            return removed;
         }
 
         /// <summary>
@@ -155,9 +142,9 @@ namespace Duo1JFramework.World
         protected override void OnDestroy()
         {
             base.OnDestroy();
-            if (!Game.IsQuit)
+            if (!Game.IsQuit && WorldQuadManager.TryGetInstance(out WorldQuadManager manager))
             {
-                WorldQuadManager.Instance.ClearContainer(this);
+                manager.ClearContainer(this);
             }
         }
 

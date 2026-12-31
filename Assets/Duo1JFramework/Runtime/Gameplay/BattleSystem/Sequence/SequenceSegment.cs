@@ -44,6 +44,16 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         public bool IsInstant => EndTime <= StartTime;
 
         /// <summary>
+        /// 创建运行时片段
+        /// </summary>
+        public virtual SequenceSegment CreateRuntime()
+        {
+            SequenceSegment segment = (SequenceSegment)MemberwiseClone();
+            segment.Reset();
+            return segment;
+        }
+
+        /// <summary>
         /// 重置运行时状态
         /// </summary>
         public virtual void Reset()

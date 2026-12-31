@@ -11,6 +11,8 @@ namespace Duo1JFramework
         /// </summary>
         public static bool Initialized { get; private set; } = false;
 
+        private static bool initializing;
+
         /// <summary>
         /// 框架初始化
         /// </summary>
@@ -33,7 +35,10 @@ namespace Duo1JFramework
         public static void GC()
         {
             System.GC.Collect();
-            AssetManager.Instance.GC();
+            if (AssetManager.TryGetInstance(out AssetManager manager))
+            {
+                manager.GC();
+            }
 
             Log.Info($"GC调用\n{DbgUtil.GetMemoryInfo()}");
         }
@@ -67,6 +72,7 @@ namespace Duo1JFramework
         private static void ShutdownInner()
         {
             SingletonManager.DisposeAll();
+            Platform.Reset();
         }
 
         /// <summary>
@@ -74,28 +80,33 @@ namespace Duo1JFramework
         /// </summary>
         private static void _Init()
         {
-            Log4Net.Init();
-
-            if (Initialized)
+            if (Initialized || initializing || SingletonManager.Disposing || Game.IsQuit)
             {
-                Log.ErrorForce($"{Def.FRAME_WORK_NAME} 重复初始化");
+                Log.ErrorForce($"{Def.FRAME_WORK_NAME} 当前无法初始化");
                 return;
             }
-            Initialized = true;
 
-            PrintLogo();
-
-            Log.Info($"{Def.FRAME_WORK_NAME} 初始化开始");
+            initializing = true;
             try
             {
-                InitInner();
+                Log4Net.Init();
+                PrintLogo();
+                Log.Info($"{Def.FRAME_WORK_NAME} 初始化开始");
 
+                InitInner();
+                Initialized = true;
                 Log.Info($"{Def.FRAME_WORK_NAME} 初始化成功");
             }
             catch (Exception e)
             {
-                Log.ErrorForce($"{Def.FRAME_WORK_NAME} 初始化异常");
-                Assert.ExceptHandle(e);
+                Initialized = false;
+                Assert.ExceptHandle(e, $"{Def.FRAME_WORK_NAME} 初始化异常");
+                ShutdownInner();
+                Log4Net.Shutdown();
+            }
+            finally
+            {
+                initializing = false;
             }
         }
 
@@ -113,18 +124,25 @@ namespace Duo1JFramework
             Log.Info($"{Def.FRAME_WORK_NAME} 开始关闭");
             try
             {
-                GC();
-                ShutdownInner();
+                try
+                {
+                    GC();
+                }
+                finally
+                {
+                    ShutdownInner();
+                }
 
                 Log.Info($"{Def.FRAME_WORK_NAME} 关闭成功");
             }
             catch (Exception e)
             {
-                Log.ErrorForce($"{Def.FRAME_WORK_NAME} 关闭异常");
-                Assert.ExceptHandle(e);
+                Assert.ExceptHandle(e, $"{Def.FRAME_WORK_NAME} 关闭异常");
             }
-
-            Log4Net.Shutdown();
+            finally
+            {
+                Log4Net.Shutdown();
+            }
         }
 
         #endregion Inner

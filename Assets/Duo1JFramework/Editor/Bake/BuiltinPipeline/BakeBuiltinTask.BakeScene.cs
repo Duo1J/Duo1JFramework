@@ -32,9 +32,20 @@ namespace Duo1JFramework.Bake
                             return EPipelineState.Fail;
                         }
 
+                        BakeBuiltinPipelineContext ctx = (BakeBuiltinPipelineContext)context;
+                        ctx.sceneSetup = EditorSceneManager.GetSceneManagerSetup();
+                        foreach (SceneSetup setup in ctx.sceneSetup)
+                        {
+                            if (string.IsNullOrEmpty(setup.path))
+                            {
+                                Log.EditorError("请先保存未命名场景");
+                                return EPipelineState.Break;
+                            }
+                        }
+
                         for (int i = 0; i < sceneDatas.Length; i++)
                         {
-                            if (!BakeSingleScene(sceneDatas[i], i, sceneDatas.Length))
+                            if (!BakeSingleScene(ctx, sceneDatas[i], i, sceneDatas.Length))
                             {
                                 return EPipelineState.Fail;
                             }
@@ -50,13 +61,19 @@ namespace Duo1JFramework.Bake
             /// <summary>
             /// 烘焙单个场景
             /// </summary>
-            private static bool BakeSingleScene(BakeSceneData sceneData, int index, int total)
+            private static bool BakeSingleScene(BakeBuiltinPipelineContext context, BakeSceneData sceneData, int index, int total)
             {
                 EditorUtility.DisplayProgressBar("烘焙", $"打开场景: {sceneData.scenePath}", (float)index / total);
                 Scene scene = EditorSceneManager.OpenScene(sceneData.scenePath, OpenSceneMode.Single);
                 if (!scene.IsValid())
                 {
                     Log.EditorError($"烘焙打开场景失败: `{sceneData.scenePath}`");
+                    return false;
+                }
+
+                context.sceneChanged = true;
+                if (new ClearBakeData().Run(context) != EPipelineState.Success)
+                {
                     return false;
                 }
 
@@ -71,7 +88,11 @@ namespace Duo1JFramework.Bake
                     return false;
                 }
 
-                EditorSceneManager.SaveScene(scene);
+                if (!EditorSceneManager.SaveScene(scene))
+                {
+                    Log.EditorError($"保存烘焙场景失败: `{sceneData.scenePath}`");
+                    return false;
+                }
                 Log.EditorInfo($"烘焙场景完成: `{sceneData.scenePath}`");
 
                 return true;

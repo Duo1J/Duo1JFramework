@@ -23,7 +23,44 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         /// <summary>
         /// 全局暂停 (为true时抑制战斗系统的Tick, 但不阻止外部接口调用)
         /// </summary>
-        public bool IsPaused { get; set; }
+        public bool IsPaused
+        {
+            get => paused;
+            set
+            {
+                if (paused == value)
+                {
+                    return;
+                }
+
+                paused = value;
+                if (paused)
+                {
+                    pauseStart = UnityEngine.Time.time;
+                }
+                else
+                {
+                    pauseDuration += UnityEngine.Time.time - pauseStart;
+                }
+            }
+        }
+
+        private bool paused;
+        private float pauseStart;
+        private float pauseDuration;
+
+        internal static float BattleTime
+        {
+            get
+            {
+                if (!TryGetInstance(out BattleSystem battle))
+                {
+                    return UnityEngine.Time.time;
+                }
+
+                return (battle.paused ? battle.pauseStart : UnityEngine.Time.time) - battle.pauseDuration;
+            }
+        }
 
         /// <summary>
         /// 战斗单位加入事件
@@ -57,7 +94,8 @@ namespace Duo1JFramework.Gameplay.BattleSystem
 
         protected override void OnInit()
         {
-            if (EventManager.TryGetInstance(out EventManager eventManager))
+            EventManager eventManager = EventManager.Instance;
+            if (eventManager != null)
             {
                 eventManager.RegisterType<CombatUnitCreatedEvent>(HandleUnitCreated);
                 eventManager.RegisterType<CombatUnitDestroyedEvent>(HandleUnitDestroyed);

@@ -145,15 +145,15 @@ namespace Duo1JFramework.Asset
 
         private bool AddHandle(IDispose handle)
         {
+            if (Disposed)
+            {
+                handle?.Dispose();
+                return false;
+            }
+
             if (handle == null)
             {
                 return true;
-            }
-
-            if (Disposed)
-            {
-                handle.Dispose();
-                return false;
             }
 
             if (assetHandleSet == null)

@@ -15,6 +15,23 @@ namespace Duo1JFramework.Asset
         /// 资源加载器
         /// </summary>
         private IAssetLoader loader;
+        private ABAssetLoader abLoader;
+        private ADAssetLoader adLoader;
+
+        private IAssetLoader GetLoader(EAssetLoadType loadType)
+        {
+            switch (loadType)
+            {
+                case EAssetLoadType.Bundle:
+                    return loader;
+                case EAssetLoadType.AssetBundle:
+                    return abLoader ??= new ABAssetLoader();
+                case EAssetLoadType.Addressables:
+                    return adLoader ??= new ADAssetLoader();
+                default:
+                    return null;
+            }
+        }
 
         /// <summary>
         /// 当前设置的资源包加载类型
@@ -48,27 +65,22 @@ namespace Duo1JFramework.Asset
         /// </summary>
         public void LoadByType<T>(string assetPath, Action<IAssetHandle<T>> callback, EAssetLoadType loadType = EAssetLoadType.Bundle) where T : UObject
         {
-            PreprocessLoadType(ref loadType);
-            switch (loadType)
+            if (loadType == EAssetLoadType.Resources)
             {
-                case EAssetLoadType.AssetBundle:
-                case EAssetLoadType.Addressables:
-                    {
-                        Load<T>(assetPath, callback);
-                        return;
-                    }
-                case EAssetLoadType.Resources:
-                    {
-                        LoadResource<T>(assetPath, callback);
-                        return;
-                    }
-                default:
-                    {
-                        Log.ErrorForce($"LoadByType 未处理的加载方式: `{loadType}`");
-                        callback?.Invoke(null);
-                        return;
-                    }
+                LoadResource<T>(assetPath, callback);
+                return;
             }
+
+            IAssetLoader target = GetLoader(loadType);
+            if (target == null)
+            {
+                Log.ErrorForce($"LoadByType 未处理的加载方式: `{loadType}`");
+                callback?.Invoke(null);
+                return;
+            }
+
+            Assert.NotNullOrEmpty(assetPath, "资源路径不可为空");
+            target.Load<T>(ModifyAssetPath(assetPath), callback);
         }
 
         /// <summary>
@@ -76,24 +88,20 @@ namespace Duo1JFramework.Asset
         /// </summary>
         public IAssetHandle<T> LoadByTypeSync<T>(string assetPath, EAssetLoadType loadType = EAssetLoadType.Bundle) where T : UObject
         {
-            PreprocessLoadType(ref loadType);
-            switch (loadType)
+            if (loadType == EAssetLoadType.Resources)
             {
-                case EAssetLoadType.AssetBundle:
-                case EAssetLoadType.Addressables:
-                    {
-                        return LoadSync<T>(assetPath);
-                    }
-                case EAssetLoadType.Resources:
-                    {
-                        return LoadResourceSync<T>(assetPath);
-                    }
-                default:
-                    {
-                        Log.ErrorForce($"LoadByTypeSync 未处理的加载方式: `{loadType}`");
-                        return null;
-                    }
+                return LoadResourceSync<T>(assetPath);
             }
+
+            IAssetLoader target = GetLoader(loadType);
+            if (target == null)
+            {
+                Log.ErrorForce($"LoadByTypeSync 未处理的加载方式: `{loadType}`");
+                return null;
+            }
+
+            Assert.NotNullOrEmpty(assetPath, "资源路径不可为空");
+            return target.LoadSync<T>(ModifyAssetPath(assetPath));
         }
 
         /// <summary>
@@ -150,12 +158,9 @@ namespace Duo1JFramework.Asset
         /// </summary>
         public void GC()
         {
-            if (loader != null)
+            if (ABManager.TryGetInstance(out ABManager manager))
             {
-                if (loader is ABAssetLoader)
-                {
-                    ABManager.Instance.GC();
-                }
+                manager.GC();
             }
 
             Resources.UnloadUnusedAssets();
@@ -226,18 +231,25 @@ namespace Duo1JFramework.Asset
                     break;
                 case EAssetLoaderType.AssetBundle:
                     Log.Info("使用`ABAssetLoader`资源加载器");
-                    loader = new ABAssetLoader();
+                    loader = GetLoader(EAssetLoadType.AssetBundle);
                     break;
                 case EAssetLoaderType.Addressables:
                     Log.Info("使用`ADAssetLoader`资源加载器");
-                    loader = new ADAssetLoader();
+                    loader = GetLoader(EAssetLoadType.Addressables);
                     break;
             }
         }
 
         protected override void OnDispose()
         {
-            loader?.Dispose();
+            if (loader is EditorAssetLoader)
+            {
+                loader.Dispose();
+            }
+            abLoader?.Dispose();
+            adLoader?.Dispose();
+            abLoader = null;
+            adLoader = null;
             loader = null;
         }
     }

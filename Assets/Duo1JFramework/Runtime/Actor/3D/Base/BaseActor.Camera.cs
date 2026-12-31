@@ -67,13 +67,18 @@ namespace Duo1JFramework.Actor
         public virtual void UnBindCamera()
         {
             CameraBinded = false;
-            if (CameraManager.Instance.LookAt == this)
+            if (!CameraManager.TryGetInstance(out CameraManager manager))
             {
-                CameraManager.Instance.LookAt = null;
+                return;
             }
-            if (CameraManager.Instance.Follow == this)
+
+            if (manager.LookAt == this)
             {
-                CameraManager.Instance.Follow = null;
+                manager.LookAt = null;
+            }
+            if (manager.Follow == this)
+            {
+                manager.Follow = null;
             }
         }
     }

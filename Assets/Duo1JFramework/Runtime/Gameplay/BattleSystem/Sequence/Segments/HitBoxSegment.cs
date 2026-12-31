@@ -72,17 +72,34 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         [NonSerialized]
         private Dictionary<CombatUnitController, int> hitCountMap;
 
+        [NonSerialized]
+        private Collider[] hits;
+
+        public override SequenceSegment CreateRuntime()
+        {
+            HitBoxSegment segment = (HitBoxSegment)MemberwiseClone();
+            segment.hits = null;
+            segment.hitCountMap = null;
+            segment.Reset();
+            return segment;
+        }
+
         public override void Reset()
         {
             base.Reset();
             lastCheckTime = -999f;
-            hitCountMap = null;
+            hitCountMap?.Clear();
         }
 
         public override void OnEnter(SkillContext ctx)
         {
             lastCheckTime = -999f;
-            hitCountMap = new Dictionary<CombatUnitController, int>();
+            hitCountMap ??= new Dictionary<CombatUnitController, int>();
+            hitCountMap.Clear();
+            if (IsInstant)
+            {
+                DoCheck(ctx);
+            }
         }
 
         public override void OnUpdate(SkillContext ctx, float localTime)
@@ -95,6 +112,11 @@ namespace Duo1JFramework.Gameplay.BattleSystem
             DoCheck(ctx);
         }
 
+        public override void OnExit(SkillContext ctx)
+        {
+            hitCountMap?.Clear();
+        }
+
         private void DoCheck(SkillContext ctx)
         {
             if (ctx == null || ctx.Owner == null)
@@ -105,28 +127,40 @@ namespace Duo1JFramework.Gameplay.BattleSystem
             Transform ownerTf = ctx.Owner.transform;
             Vector3 worldPos = ownerTf.TransformPoint(Offset);
 
-            Collider[] hits = null;
-            switch (Shape)
+            hits ??= new Collider[16];
+            int count;
+            while (true)
             {
-                case EHitBoxShape.Sphere:
-                    hits = Physics.OverlapSphere(worldPos, Size.x, HitLayer, QueryTriggerInteraction.Ignore);
+                switch (Shape)
+                {
+                    case EHitBoxShape.Sphere:
+                    case EHitBoxShape.Sector:
+                        count = Physics.OverlapSphereNonAlloc(worldPos, Size.x, hits, HitLayer, QueryTriggerInteraction.Ignore);
+                        break;
+                    case EHitBoxShape.Box:
+                        count = Physics.OverlapBoxNonAlloc(worldPos, Size * 0.5f, hits, ownerTf.rotation, HitLayer, QueryTriggerInteraction.Ignore);
+                        break;
+                    default:
+                        return;
+                }
+
+                if (count < hits.Length)
+                {
                     break;
-                case EHitBoxShape.Box:
-                    hits = Physics.OverlapBox(worldPos, Size * 0.5f, ownerTf.rotation, HitLayer, QueryTriggerInteraction.Ignore);
-                    break;
-                case EHitBoxShape.Sector:
-                    hits = Physics.OverlapSphere(worldPos, Size.x, HitLayer, QueryTriggerInteraction.Ignore);
-                    break;
+                }
+                hits = new Collider[hits.Length * 2];
             }
 
-            if (hits == null || hits.Length == 0)
+            for (int i = 0; i < count; i++)
             {
-                return;
-            }
+                Collider hit = hits[i];
+                hits[i] = null;
+                if (hit == null)
+                {
+                    continue;
+                }
 
-            for (int i = 0; i < hits.Length; i++)
-            {
-                CombatUnitController target = hits[i].GetComponentInParent<CombatUnitController>();
+                CombatUnitController target = hit.GetComponentInParent<CombatUnitController>();
                 if (target == null || target == ctx.Owner || !target.IsAlive)
                 {
                     continue;

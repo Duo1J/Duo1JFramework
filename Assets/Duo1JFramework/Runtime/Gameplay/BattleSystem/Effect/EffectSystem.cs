@@ -22,7 +22,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         /// <summary>
         /// 待移除列表
         /// </summary>
-        private readonly List<ActiveEffect> pendingRemove = new List<ActiveEffect>();
+        private readonly Queue<ActiveEffect> pendingRemove = new Queue<ActiveEffect>();
 
         /// <summary>
         /// 自增Handle
@@ -72,8 +72,9 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                     exist.StackCount = Math.Min(exist.StackCount + 1, effectConfig.MaxStack);
                     if (effectConfig.DurationPolicy == EEffectDuration.Duration)
                     {
-                        exist.ExpireTime = Time.time + effectConfig.Duration;
+                        exist.ExpireTime = Owner.BattleTime + effectConfig.Duration;
                     }
+                    RefreshModifiers(exist.Config);
                     return exist;
                 }
             }
@@ -86,7 +87,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
             switch (effectConfig.DurationPolicy)
             {
                 case EEffectDuration.Instant:
-                    ExecuteModifiers(active, true);
+                    ExecuteModifiers(active);
                     OnEffectApplied?.Invoke(active);
                     OnEffectRemoved?.Invoke(active);
                     return active;
@@ -95,14 +96,22 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                 case EEffectDuration.Infinite:
                     active.ExpireTime = effectConfig.DurationPolicy == EEffectDuration.Infinite
                         ? float.PositiveInfinity
-                        : Time.time + effectConfig.Duration;
-                    active.NextPeriodTime = effectConfig.Period > 0f ? Time.time + effectConfig.Period : float.PositiveInfinity;
+                        : Owner.BattleTime + effectConfig.Duration;
+                    active.NextPeriodTime = effectConfig.Period > 0f ? Owner.BattleTime + effectConfig.Period : float.PositiveInfinity;
                     actives.Add(active);
                     foreach (AbilityTag tag in effectConfig.GrantedTags)
                     {
                         Owner.Tags.Add(tag);
                     }
-                    ExecuteModifiers(active, false);
+                    if (effectConfig.Period > 0f)
+                    {
+                        ExecuteModifiers(active);
+                    }
+                    else
+                    {
+                        RefreshModifiers(effectConfig);
+                        ExecuteModifiers(active, true);
+                    }
                     OnEffectApplied?.Invoke(active);
                     return active;
             }
@@ -117,7 +126,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         {
             for (int i = 0; i < actives.Count; i++)
             {
-                if (actives[i].Handle == handle)
+                if (!actives[i].Expired && actives[i].Handle == handle)
                 {
                     MarkRemove(actives[i]);
                     return true;
@@ -134,7 +143,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
             int cnt = 0;
             for (int i = 0; i < actives.Count; i++)
             {
-                if (actives[i].Config.Id == id)
+                if (!actives[i].Expired && actives[i].Config.Id == id)
                 {
                     MarkRemove(actives[i]);
                     cnt++;
@@ -148,7 +157,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         /// </summary>
         public void Tick()
         {
-            float now = Time.time;
+            float now = Owner.BattleTime;
 
             for (int i = 0; i < actives.Count; i++)
             {
@@ -160,10 +169,17 @@ namespace Duo1JFramework.Gameplay.BattleSystem
 
                 if (a.Config.Period > 0f)
                 {
-                    while (now >= a.NextPeriodTime)
+                    float endTime = Math.Min(now, a.ExpireTime);
+                    while (a.NextPeriodTime <= endTime)
                     {
-                        a.NextPeriodTime += a.Config.Period;
-                        ExecuteModifiers(a, true);
+                        float next = a.NextPeriodTime + a.Config.Period;
+                        if (next <= a.NextPeriodTime)
+                        {
+                            break;
+                        }
+
+                        a.NextPeriodTime = next;
+                        ExecuteModifiers(a);
                         OnEffectExecuted?.Invoke(a);
                         if (a.Expired)
                         {
@@ -209,7 +225,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         {
             for (int i = 0; i < actives.Count; i++)
             {
-                if (actives[i].Config.Id == id)
+                if (!actives[i].Expired && actives[i].Config.Id == id)
                 {
                     return actives[i];
                 }
@@ -243,11 +259,73 @@ namespace Duo1JFramework.Gameplay.BattleSystem
             return true;
         }
 
-        private void ExecuteModifiers(ActiveEffect active, bool asBase)
+        private void RefreshModifiers(EffectConfig config)
+        {
+            if (config.Period > 0f)
+            {
+                return;
+            }
+
+            foreach (EffectModifier modifier in config.Modifiers)
+            {
+                if (modifier.AsDamage)
+                {
+                    continue;
+                }
+
+                AttributeValue value = Owner.Attributes.Get(modifier.Attribute);
+                if (value == null)
+                {
+                    continue;
+                }
+
+                float add = 0f;
+                float multiplier = 1f;
+                float? overrideValue = null;
+                foreach (ActiveEffect active in actives)
+                {
+                    if (active.Expired || active.Config.Period > 0f)
+                    {
+                        continue;
+                    }
+
+                    foreach (EffectModifier mod in active.Config.Modifiers)
+                    {
+                        if (mod.AsDamage || mod.Attribute != modifier.Attribute)
+                        {
+                            continue;
+                        }
+
+                        float magnitude = mod.Magnitude * active.StackCount;
+                        switch (mod.Op)
+                        {
+                            case EAttributeModifierOp.Add:
+                                add += magnitude;
+                                break;
+                            case EAttributeModifierOp.Multiply:
+                                multiplier *= 1f + magnitude;
+                                break;
+                            case EAttributeModifierOp.Override:
+                                overrideValue = magnitude;
+                                break;
+                        }
+                    }
+                }
+
+                value.SetModifiers(add, multiplier, overrideValue);
+            }
+        }
+
+        private void ExecuteModifiers(ActiveEffect active, bool damageOnly = false)
         {
             float damageSum = 0f;
             foreach (EffectModifier mod in active.Config.Modifiers)
             {
+                if (damageOnly && !mod.AsDamage)
+                {
+                    continue;
+                }
+
                 AttributeValue av = Owner.Attributes.Get(mod.Attribute);
                 if (av == null)
                 {
@@ -255,16 +333,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                 }
 
                 float magnitude = mod.Magnitude * active.StackCount;
-                if (asBase && mod.Op == EAttributeModifierOp.Add)
-                {
-                    float prev = av.CurrentValue;
-                    av.SetBaseValue(av.BaseValue + magnitude);
-                    av.SetCurrentValue(prev + magnitude);
-                }
-                else
-                {
-                    av.ApplyModifier(mod.Op, magnitude);
-                }
+                av.ApplyModifier(mod.Op, magnitude);
 
                 if (mod.AsDamage)
                 {
@@ -285,18 +354,14 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                 return;
             }
             a.Expired = true;
-            pendingRemove.Add(a);
+            pendingRemove.Enqueue(a);
         }
 
         private void FlushPendingRemove()
         {
-            if (pendingRemove.Count == 0)
+            while (pendingRemove.Count > 0)
             {
-                return;
-            }
-            for (int i = 0; i < pendingRemove.Count; i++)
-            {
-                ActiveEffect a = pendingRemove[i];
+                ActiveEffect a = pendingRemove.Dequeue();
                 actives.Remove(a);
 
                 foreach (AbilityTag tag in a.Config.GrantedTags)
@@ -304,9 +369,9 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                     Owner.Tags.Remove(tag);
                 }
 
+                RefreshModifiers(a.Config);
                 OnEffectRemoved?.Invoke(a);
             }
-            pendingRemove.Clear();
         }
     }
 }

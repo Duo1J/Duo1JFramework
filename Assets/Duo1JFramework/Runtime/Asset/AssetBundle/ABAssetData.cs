@@ -82,6 +82,11 @@ namespace Duo1JFramework.Asset
             AssetBundleRequest request = assetBundle.LoadAssetAsync(assetPath);
             UpdateManager.Instance.RegisterAsyncRequest(request, (req) =>
             {
+                if (!loading)
+                {
+                    return;
+                }
+
                 loading = false;
                 AssetBundleRequest _request = req as AssetBundleRequest;
                 if (!AssetLoaded)
@@ -98,8 +103,9 @@ namespace Duo1JFramework.Asset
                     Log.ErrorForce($"{ToString()} 资源加载失败");
                 }
 
-                asyncLoadedCallback?.Invoke();
+                Action callbacks = asyncLoadedCallback;
                 asyncLoadedCallback = null;
+                callbacks.InvokeEachSafe();
             });
         }
 
@@ -117,11 +123,18 @@ namespace Duo1JFramework.Asset
                     Log.ErrorForce($"{ToString()} 资源加载失败");
                 }
 
-                asyncLoadedCallback?.Invoke();
+                Action callbacks = asyncLoadedCallback;
                 asyncLoadedCallback = null;
+                callbacks.InvokeEachSafe();
             }
 
             return Alloc<T>();
+        }
+
+        internal void CancelLoad()
+        {
+            loading = false;
+            asyncLoadedCallback = null;
         }
 
         private T Alloc<T>() where T : UObject
@@ -132,8 +145,13 @@ namespace Duo1JFramework.Asset
                 return null;
             }
 
-            AddRef();
-            return asset.Convert<T>();
+            T ret = asset.Convert<T>();
+            if (ret != null)
+            {
+                AddRef();
+            }
+
+            return ret;
         }
 
         /// <summary>
@@ -161,11 +179,6 @@ namespace Duo1JFramework.Asset
         /// </summary>
         public bool CanUnload()
         {
-            if (!AssetLoaded)
-            {
-                return false;
-            }
-
             if (loading)
             {
                 return false;
@@ -182,8 +195,7 @@ namespace Duo1JFramework.Asset
             if (force || CanUnload())
             {
                 refCnt = 0;
-                loading = false;
-                asyncLoadedCallback = null;
+                CancelLoad();
 
                 if (asset != null)
                 {

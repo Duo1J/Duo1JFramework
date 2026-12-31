@@ -25,6 +25,37 @@ namespace Duo1JFramework
         #region AssetHandle
 
         /// <summary>
+        /// 实例化并绑定资源句柄
+        /// </summary>
+        public static GameObject InstantiateAndBind(this IAssetHandle<GameObject> handle)
+        {
+            if (handle == null)
+            {
+                return null;
+            }
+
+            GameObject go = null;
+            try
+            {
+                go = handle.Instantiate();
+                if (go == null)
+                {
+                    handle.Release();
+                    return null;
+                }
+
+                handle.BindMono(go);
+                return go;
+            }
+            catch
+            {
+                go?.DestroySmart();
+                handle.Release();
+                throw;
+            }
+        }
+
+        /// <summary>
         /// 将资源句柄绑定到Mono生命周期
         /// </summary>
         public static void BindMono<T>(this IAssetHandle<T> handle, GameObject go) where T : UObject

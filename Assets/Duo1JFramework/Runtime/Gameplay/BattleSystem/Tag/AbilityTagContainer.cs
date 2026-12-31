@@ -16,6 +16,8 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         /// </summary>
         public int Count => tags.Count;
 
+        private readonly Dictionary<AbilityTag, int> tagRefs = new Dictionary<AbilityTag, int>(AbilityTagComparer.Default);
+
         /// <summary>
         /// 标签变更事件
         /// </summary>
@@ -31,6 +33,8 @@ namespace Duo1JFramework.Gameplay.BattleSystem
                 return false;
             }
 
+            tagRefs.TryGetValue(tag, out int count);
+            tagRefs[tag] = count + 1;
             if (tags.Add(tag))
             {
                 OnTagChanged?.Invoke(tag, true);
@@ -61,6 +65,18 @@ namespace Duo1JFramework.Gameplay.BattleSystem
         /// </summary>
         public bool Remove(AbilityTag tag)
         {
+            if (!tagRefs.TryGetValue(tag, out int count))
+            {
+                return false;
+            }
+
+            if (count > 1)
+            {
+                tagRefs[tag] = count - 1;
+                return false;
+            }
+
+            tagRefs.Remove(tag);
             if (tags.Remove(tag))
             {
                 OnTagChanged?.Invoke(tag, false);
@@ -82,6 +98,7 @@ namespace Duo1JFramework.Gameplay.BattleSystem
 
             List<AbilityTag> tmp = new List<AbilityTag>(tags);
             tags.Clear();
+            tagRefs.Clear();
             foreach (AbilityTag t in tmp)
             {
                 OnTagChanged?.Invoke(t, false);

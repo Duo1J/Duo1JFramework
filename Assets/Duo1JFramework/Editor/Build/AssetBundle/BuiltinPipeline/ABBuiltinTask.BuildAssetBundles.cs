@@ -39,8 +39,10 @@ namespace Duo1JFramework.Build
                         return EPipelineState.Break;
                     }
 
+                    string buildRoot = PathUtil.GetAssetBundleEditorRoot();
+                    System.IO.Directory.CreateDirectory(buildRoot);
                     AssetBundleManifest manifest = BuildPipeline.BuildAssetBundles(
-                        PathUtil.GetAssetBundleEditorRoot().CheckDir(),
+                        buildRoot,
                         buildInputList.ToArray(),
                         ABBuildStrategy.Instance.BuildOptions,
                         ctx.buildTarget

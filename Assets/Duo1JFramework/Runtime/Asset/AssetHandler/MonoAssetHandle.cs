@@ -8,39 +8,31 @@ namespace Duo1JFramework.Asset
     /// </summary>
     public class MonoAssetHandle : MonoBehaviour
     {
-        private IDispose handle;
-        private HashSet<IDispose> handleSet;
+        private readonly HashSet<IDispose> handleSet = new HashSet<IDispose>();
 
-        public void AddHandle(IDispose _handle)
+        public void AddHandle(IDispose handle)
         {
-            if (handleSet == null && handle == null)
+            if (handle != null)
             {
-                handle = _handle;
-                return;
+                handleSet.Add(handle);
             }
-
-            handle = null;
-            handleSet = new HashSet<IDispose>();
-            handleSet.Add(_handle);
         }
 
         private void OnDestroy()
         {
-            if (handleSet != null)
+            foreach (IDispose handle in handleSet)
             {
-                foreach (IDispose _handle in handleSet)
+                try
                 {
-                    _handle.Dispose();
+                    handle.Dispose();
                 }
-
-                handleSet = null;
+                catch (System.Exception e)
+                {
+                    Assert.ExceptHandle(e, "释放资源句柄异常");
+                }
             }
 
-            if (handle != null)
-            {
-                handle.Dispose();
-                handle = null;
-            }
+            handleSet.Clear();
         }
     }
 }

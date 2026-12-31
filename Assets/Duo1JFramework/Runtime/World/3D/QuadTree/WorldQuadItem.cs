@@ -71,9 +71,9 @@ namespace Duo1JFramework.World
         protected override void OnDestroy()
         {
             base.OnDestroy();
-            if (!Game.IsQuit && addToQT)
+            if (!Game.IsQuit && addToQT && WorldQuadManager.TryGetInstance(out WorldQuadManager manager))
             {
-                WorldQuadManager.Instance.RemoveItem(this);
+                manager.RemoveItem(this);
             }
         }
     }

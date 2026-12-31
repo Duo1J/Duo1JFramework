@@ -28,6 +28,22 @@ namespace Duo1JFramework
         }
 
         /// <summary>
+        /// 逐个安全调用
+        /// </summary>
+        internal static void InvokeEachSafe(this Action action)
+        {
+            if (action == null)
+            {
+                return;
+            }
+
+            foreach (Action callback in action.GetInvocationList())
+            {
+                callback.InvokeSafe();
+            }
+        }
+
+        /// <summary>
         /// 泛型委托安全调用
         /// </summary>
         public static void InvokeSafe<T>(this Action<T> action, T param)

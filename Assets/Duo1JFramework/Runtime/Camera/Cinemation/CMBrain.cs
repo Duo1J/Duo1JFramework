@@ -165,9 +165,12 @@ namespace Duo1JFramework.CameraAPI
                 return null;
             }
 
-            GameObject cameraGo = handle.Instantiate();
-            handle.Release();
-            handle = null;
+            GameObject cameraGo = handle.InstantiateAndBind();
+            if (cameraGo == null)
+            {
+                return null;
+            }
+
             CinemachineVirtualCamera ret = cameraGo.GetComponent<CinemachineVirtualCamera>();
             if (ret == null)
             {

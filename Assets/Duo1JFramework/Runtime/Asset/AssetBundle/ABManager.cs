@@ -35,7 +35,7 @@ namespace Duo1JFramework.Asset
         /// </summary>
         public bool UseAssetBundle
         {
-            get { return GameOption.AssetLoaderType == EAssetLoaderType.AssetBundle; }
+            get { return mainAB != null || GameOption.AssetLoaderType == EAssetLoaderType.AssetBundle; }
         }
 
         /// <summary>
@@ -43,6 +43,11 @@ namespace Duo1JFramework.Asset
         /// </summary>
         public ABData GetABDataByAsset(string assetPath)
         {
+            if (abMapData == null || manifest == null)
+            {
+                return null;
+            }
+
             string abName = GetABNameByAsset(assetPath);
             return GetABDataByName(abName);
         }
@@ -152,12 +157,25 @@ namespace Duo1JFramework.Asset
 
         protected override void OnDispose()
         {
+            foreach (ABData data in abDataDict.Values)
+            {
+                data.Dispose();
+            }
+            abDataDict.Clear();
+
+            if (mainAB != null)
+            {
+                mainAB.Unload(false);
+                mainAB = null;
+            }
+            manifest = null;
+            abMapData = null;
         }
 
         protected override void OnInit()
         {
-            abMapData = ABMapData.LoadFromFile(Def.Asset.EncryptABMapData);
             abDataDict = new Dictionary<string, ABData>();
+            abMapData = ABMapData.LoadFromFile(Def.Asset.EncryptABMapData);
             InitMainAssetBundle();
 
             Reg.RegisterLateUpdate(OnLateUpdate);
@@ -178,6 +196,12 @@ namespace Duo1JFramework.Asset
         {
             string mainAssetBundlePath = PathUtil.GetAssetBundlePath(Def.Path.ASSET_BUNDLE_MAIN_NAME, false);
             mainAB = AssetBundle.LoadFromFile(mainAssetBundlePath);
+            if (mainAB == null)
+            {
+                Log.ErrorForce($"加载AssetBundle主包失败: `{mainAssetBundlePath}`");
+                return;
+            }
+
             manifest = mainAB.LoadAsset<AssetBundleManifest>("AssetBundleManifest");
         }
 

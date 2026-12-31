@@ -78,8 +78,12 @@ namespace Duo1JFramework.Actor
         {
             if (actorDict.TryGetValue(id, out BaseActor actor))
             {
-                actor.Dispose();
                 actorDict.Remove(id);
+                if (MainActor == actor)
+                {
+                    MainActor = null;
+                }
+                actor.Dispose();
             }
         }
 
@@ -90,6 +94,7 @@ namespace Duo1JFramework.Actor
         {
             BaseActor[] actors = actorDict.Values.ToArray();
             actorDict.Clear();
+            MainActor = null;
             foreach (BaseActor actor in actors)
             {
                 actor.Dispose();
@@ -108,7 +113,7 @@ namespace Duo1JFramework.Actor
 
             MainActor = actor;
 
-            if (bindCamera)
+            if (bindCamera && MainActor != null)
             {
                 MainActor.BindCamera();
             }

@@ -33,6 +33,8 @@ namespace Duo1JFramework.DataStructure
 
         private QuadTreeNode _root;
 
+        internal readonly Dictionary<IQuadTreeItem, QuadTreeNode> itemNodeDict = new Dictionary<IQuadTreeItem, QuadTreeNode>();
+
         /// <summary>
         /// 评估检测算法
         /// </summary>
@@ -91,6 +93,7 @@ namespace Duo1JFramework.DataStructure
         {
             MaxDepth = maxDepth;
 
+            itemNodeDict.Clear();
             List<IQuadTreeItem> tempList = itemList;
             itemList = new List<IQuadTreeItem>();
 
@@ -152,6 +155,7 @@ namespace Duo1JFramework.DataStructure
         public override void Clear()
         {
             base.Clear();
+            itemNodeDict.Clear();
             Root = null;
         }
 

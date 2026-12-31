@@ -22,13 +22,12 @@ namespace Duo1JFramework.Asset
         /// </summary>
         public override void Release()
         {
-            base.Release();
-
             if (Released)
             {
                 return;
             }
 
+            base.Release();
             if (ABData != null && AssetPath != null)
             {
                 ABData.UnloadAsset(AssetPath);
@@ -43,6 +42,11 @@ namespace Duo1JFramework.Asset
         /// </summary>
         public static ABAssetHandle<T> Create(T asset, ABData abData, string assetPath)
         {
+            if (asset == null)
+            {
+                return null;
+            }
+
             ABAssetHandle<T> handle = new ABAssetHandle<T>(asset);
             handle.ABData = abData;
             handle.AssetPath = assetPath;

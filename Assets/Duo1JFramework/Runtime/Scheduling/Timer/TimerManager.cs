@@ -27,8 +27,8 @@ namespace Duo1JFramework.Scheduling
         /// <summary>
         /// 获取一个计时器
         /// </summary>
-        /// <param name="interval">毫秒数</param>
-        /// <param name="repeat">重复次数，<0 (Def.TIMER_REPEAT_FOREVER)为无限</param>
+        /// <param name="interval">秒数</param>
+        /// <param name="repeat">重复次数，<0 (Def.Timer.REPEAT_FOREVER)为无限</param>
         public Timer GetTimer(float interval, Action callback, int repeat = 1)
         {
             return _GetTimer(interval, false, callback, repeat);
@@ -37,8 +37,8 @@ namespace Duo1JFramework.Scheduling
         /// <summary>
         /// 开启一个计时器
         /// </summary>
-        /// <param name="interval">毫秒数</param>
-        /// <param name="repeat">重复次数，<0 (Def.TIMER_REPEAT_FOREVER)为无限</param>
+        /// <param name="interval">秒数</param>
+        /// <param name="repeat">重复次数，<0 (Def.Timer.REPEAT_FOREVER)为无限</param>
         public Timer StartTimer(float interval, Action callback, int repeat = 1)
         {
             return GetTimer(interval, callback, repeat).Start();
@@ -48,7 +48,7 @@ namespace Duo1JFramework.Scheduling
         /// 获取一个帧计时器
         /// </summary>
         /// <param name="interval">帧数</param>
-        /// <param name="repeat">重复次数，<0 (Def.TIMER_REPEAT_FOREVER)为无限</param>
+        /// <param name="repeat">重复次数，<0 (Def.Timer.REPEAT_FOREVER)为无限</param>
         public Timer GetFrameTimer(int frame, Action callback, int repeat = 1)
         {
             return _GetTimer(frame, true, callback, repeat);
@@ -58,7 +58,7 @@ namespace Duo1JFramework.Scheduling
         /// 开启一个帧计时器
         /// </summary>
         /// <param name="interval">帧数</param>
-        /// <param name="repeat">重复次数，<0 (Def.TIMER_REPEAT_FOREVER)为无限</param>
+        /// <param name="repeat">重复次数，<0 (Def.Timer.REPEAT_FOREVER)为无限</param>
         public Timer StartFrameTimer(int frame, Action callback, int repeat = 1)
         {
             return GetFrameTimer(frame, callback, repeat).Start();
@@ -113,6 +113,7 @@ namespace Duo1JFramework.Scheduling
                     Pool.TimerPool.Push(timer);
                 }
             }, 1);
+            timer.Start();
         }
 
         #region Inner
@@ -210,9 +211,25 @@ namespace Duo1JFramework.Scheduling
 
         protected override void OnDispose()
         {
+            HashSet<Timer> pending = new HashSet<Timer>(timerSet);
+            pending.ExceptWith(removeSet);
+            pending.UnionWith(addSet);
+
             timerSet = null;
             removeSet = null;
             addSet = null;
+
+            foreach (Timer timer in pending)
+            {
+                if (Pool.TimerPool.GetPoolItemInList(timer)?.Using == true)
+                {
+                    Pool.TimerPool.Push(timer);
+                }
+                else
+                {
+                    timer.Dispose();
+                }
+            }
         }
 
         protected override void OnInit()

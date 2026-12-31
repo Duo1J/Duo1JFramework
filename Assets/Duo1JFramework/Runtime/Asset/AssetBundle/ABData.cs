@@ -1,5 +1,4 @@
 using Duo1JFramework.Build;
-using Duo1JFramework.Scheduling;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -46,6 +45,7 @@ namespace Duo1JFramework.Asset
         /// 是否异步加载中
         /// </summary>
         private bool loading = false;
+        private bool disposed;
 
         /// <summary>
         /// 异步加载完成回调
@@ -147,6 +147,11 @@ namespace Duo1JFramework.Asset
         {
             Assert.NotNullOrEmpty(assetPath, "资源路径不可为空");
 
+            if (disposed)
+            {
+                return;
+            }
+
             if (!abAssetDataDict.TryGetValue(assetPath, out ABAssetData abAssetData))
             {
                 Log.ErrorForce($"{ToString()} 未加载 `{assetPath}`, 无法卸载");
@@ -199,6 +204,26 @@ namespace Duo1JFramework.Asset
         }
 
         /// <summary>
+        /// 关闭管理器时保留仍在使用的资源
+        /// </summary>
+        internal void Dispose()
+        {
+            disposed = true;
+            asyncLoadedCallback = null;
+            foreach (ABAssetData data in abAssetDataDict.Values)
+            {
+                data.CancelLoad();
+            }
+            abAssetDataDict.Clear();
+
+            if (assetBundle != null)
+            {
+                assetBundle.Unload(false);
+                assetBundle = null;
+            }
+        }
+
+        /// <summary>
         /// 卸载
         /// </summary>
         private bool Unload(bool force = false)
@@ -212,6 +237,8 @@ namespace Duo1JFramework.Asset
                 {
                     kv.Value.Unload(force);
                 }
+                abAssetDataDict.Clear();
+                freeTime = 0;
 
                 foreach (ABData abData in refABList)
                 {
@@ -326,6 +353,11 @@ namespace Duo1JFramework.Asset
             loading = true;
             LoadAllDependenciesAB(false, (success) =>
             {
+                if (disposed)
+                {
+                    return;
+                }
+
                 if (!success)
                 {
                     loading = false;
@@ -335,10 +367,14 @@ namespace Duo1JFramework.Asset
                 }
 
                 AssetBundleCreateRequest request = AssetBundle.LoadFromFileAsync(abPath, crc);
-                UpdateManager.Instance.RegisterAsyncRequest(request, (req) =>
+                request.completed += (req) =>
                 {
-                    AssetBundleCreateRequest _request = req as AssetBundleCreateRequest;
-                    AssetBundle _assetBundle = _request == null ? null : _request.assetBundle;
+                    AssetBundle _assetBundle = request.assetBundle;
+                    if (disposed)
+                    {
+                        _assetBundle?.Unload(false);
+                        return;
+                    }
 
                     loading = false;
 
@@ -359,7 +395,7 @@ namespace Duo1JFramework.Asset
                     }
 
                     InvokeAsyncLoadedCallback();
-                });
+                };
             });
         }
 
@@ -389,11 +425,9 @@ namespace Duo1JFramework.Asset
 
         private void InvokeAsyncLoadedCallback()
         {
-            if (asyncLoadedCallback != null)
-            {
-                asyncLoadedCallback.Invoke();
-                asyncLoadedCallback = null;
-            }
+            Action callbacks = asyncLoadedCallback;
+            asyncLoadedCallback = null;
+            callbacks.InvokeEachSafe();
         }
 
         /// <summary>
